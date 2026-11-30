@@ -65,6 +65,12 @@ export enum EnyoAutomationActionTypeEnum {
     Mqtt = 'mqtt',
     /** Switch a smart plug / relay appliance on and off (see {@link EnyoAutomationSmartPlugSwitchAction}). */
     SmartPlugSwitch = 'smart-plug-switch',
+    /**
+     * Close a dry contact while the trigger is active and open it again when
+     * it deactivates (see {@link EnyoAutomationDryContactSwitchAction}). Only
+     * for dry contacts that no heat pump or wallbox links.
+     */
+    DryContactSwitch = 'dry-contact-switch',
 }
 
 /**
@@ -340,10 +346,46 @@ export interface EnyoAutomationSmartPlugSwitchAction extends EnyoAutomationActio
 }
 
 /**
+ * Action that closes a dry contact ({@link EnyoApplianceTypeEnum.DryContact})
+ * while the trigger is active and opens it when the trigger deactivates. The
+ * platform switches it with `SetDryContactSwitchV1`.
+ *
+ * Only a **free** contact can be the target: one whose
+ * `supportedAutomationActions` lists
+ * {@link EnyoAutomationActionTypeEnum.DryContactSwitch} and that no heat pump
+ * (`sgReadyRelays`) or wallbox (`contactRelays`) links. A linked contact
+ * belongs to the energy manager; the platform rejects the action on it, and
+ * stops an existing action once the contact gets linked.
+ *
+ * A dry contact draws no power, so {@link targetKind} must be
+ * {@link EnyoAutomationTargetKindEnum.Signal}.
+ *
+ * @example
+ * ```typescript
+ * const action: EnyoAutomationDryContactSwitchAction = {
+ *     id: 'boiler-contact',
+ *     type: EnyoAutomationActionTypeEnum.DryContactSwitch,
+ *     schedulingMode: EnyoAutomationSchedulingModeEnum.Mandatory,
+ *     targetKind: EnyoAutomationTargetKindEnum.Signal,
+ *     applianceId: 'shelly-ch-1',
+ * };
+ * ```
+ */
+export interface EnyoAutomationDryContactSwitchAction extends EnyoAutomationActionBase {
+    /** Discriminator identifying this action variant. */
+    type: EnyoAutomationActionTypeEnum.DryContactSwitch;
+    /** Id of the dry-contact appliance to switch. */
+    applianceId: string;
+}
+
+/**
  * Union of all supported automation actions. Narrow on the `type` discriminator
  * to access variant-specific fields.
  */
-export type EnyoAutomationAction = EnyoAutomationMqttAction | EnyoAutomationSmartPlugSwitchAction;
+export type EnyoAutomationAction =
+    | EnyoAutomationMqttAction
+    | EnyoAutomationSmartPlugSwitchAction
+    | EnyoAutomationDryContactSwitchAction;
 
 /**
  * A user-configured automation: when its {@link EnyoAutomationTrigger} is

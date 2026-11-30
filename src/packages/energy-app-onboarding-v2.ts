@@ -664,7 +664,7 @@ export interface EnergyAppOnboardingV2 {
      * itself: the installer picks the heat pump or wallbox the relay is wired
      * to, and the handler adds an `sgReadyRelays` (heat pump) or
      * `contactRelays` (wallbox) entry to that appliance that links the app's
-     * own smart plugs. The
+     * own dry contacts. The
      * host awaits the answer and binds the run to the returned appliances.
      *
      * Optional. Without a handler the block still works — the run takes its

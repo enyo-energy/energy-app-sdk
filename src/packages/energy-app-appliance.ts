@@ -1,4 +1,5 @@
 import {EnyoAppliance, EnyoApplianceGroup, EnyoApplianceTypeEnum} from "../types/enyo-appliance.js";
+import type {EnyoDryContactLink} from "../types/enyo-dry-contact-appliance.js";
 
 /**
  * Ownership scope for an appliance-created subscription.
@@ -48,6 +49,31 @@ export interface EnergyAppAppliance {
     listAll: () => Promise<EnyoAppliance[]>;
     /** Get a specific appliance by its ID */
     getById: (id: string) => Promise<EnyoAppliance | null>;
+    /**
+     * Get the heat pump or wallbox one of your dry contacts is wired to — the
+     * appliance whose `sgReadyRelays` / `contactRelays` entry names the
+     * contact in its `applianceId`. E.g. an SG Ready app reads the heat pump
+     * its relays switch.
+     *
+     * Needs **no** `AllAppliances` permission, even when the linked appliance
+     * belongs to another package: owning the contact is enough. Rejected when
+     * the contact is not a {@link EnyoApplianceTypeEnum.DryContact} appliance
+     * of your package.
+     *
+     * @param dryContactApplianceId - ID of your dry-contact appliance
+     * @returns The link, or `null` when no appliance links the contact (it is
+     *   free for automations)
+     */
+    getDryContactLink: (dryContactApplianceId: string) => Promise<EnyoDryContactLink | null>;
+    /**
+     * Get the links of all your dry contacts at once — one entry per linked
+     * contact; free contacts are left out. Two contacts wired to the same heat
+     * pump yield two entries with the same appliance. Needs no `AllAppliances`
+     * permission, like {@link getDryContactLink}.
+     *
+     * @returns The links of your linked dry contacts; empty when none is linked
+     */
+    listDryContactLinks: () => Promise<EnyoDryContactLink[]>;
     /** Remove an appliance by its ID */
     removeById: (id: string) => Promise<void>;
     /**

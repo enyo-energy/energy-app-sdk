@@ -51,7 +51,7 @@ export interface EnyoOnboardingV2ApplianceSelectRequest {
     appliance: EnyoAppliance;
     /**
      * The appliance the run is already bound to, when one exists — e.g. the
-     * smart plug this app created for the relay in an earlier step, or the
+     * dry contact this app created for the relay in an earlier step, or the
      * appliance of a maintenance run.
      */
     applianceId?: string;

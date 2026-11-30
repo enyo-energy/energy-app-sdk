@@ -365,7 +365,7 @@ export enum EnyoChargerContactRelayFunctionEnum {
  * of the heat pump's SG Ready relay.
  *
  * A relay is switched either by the wallbox's own app, which reports
- * {@link active}, or by a smart plug of another app wired to the input
+ * {@link active}, or by a dry contact of another app wired to the input
  * ({@link applianceId}) — e.g. a Shelly next to a wallbox without a network
  * interface.
  *
@@ -403,19 +403,20 @@ export interface EnyoChargerApplianceContactRelay {
     /**
      * Whether the relay is currently active, when the wallbox's own app
      * switches it and knows its state. Omit with {@link applianceId}: the state
-     * is read from the plug.
+     * is read from the dry contact.
      */
     active?: boolean;
     /**
-     * Set when the relay is a smart plug of another energy app, e.g. a Shelly
-     * on the enable input of a wallbox without a network interface: the `id` of
-     * that {@link EnyoApplianceTypeEnum.SmartPlug} appliance. The energy
-     * manager then switches the plug with {@link EnyoDataBusSetSmartPlugSwitchV1}
-     * — plug On closes the contact — and reads the relay's state from the plug,
-     * honouring {@link activeWhenOpen}.
+     * Set when the relay belongs to another energy app, e.g. a Shelly on the
+     * enable input of a wallbox without a network interface: the `id` of that
+     * app's {@link EnyoApplianceTypeEnum.DryContact} appliance. It must be a
+     * `DryContact` — no other appliance type, smart plugs included, can be
+     * linked. The energy manager then switches it with
+     * {@link EnyoDataBusSetDryContactSwitchV1} and reads the relay's state from
+     * that appliance, honouring {@link activeWhenOpen}.
      *
-     * Only the energy app that owns the plug adds, changes and removes such an
-     * entry, by saving the wallbox with `useAppliances().save()`. The enyo
+     * Only the energy app that owns the relay appliance adds, changes and
+     * removes such an entry, by saving the wallbox with `useAppliances().save()`. The enyo
      * platform keeps the entry when the wallbox's own app saves the wallbox
      * again without it, and moves it to a free {@link index} if that app now
      * uses its index.

@@ -43,6 +43,8 @@ type AppliancesFake = {
     listAll: ReturnType<typeof vi.fn>;
     save: ReturnType<typeof vi.fn>;
     getById: ReturnType<typeof vi.fn>;
+    getDryContactLink: ReturnType<typeof vi.fn>;
+    listDryContactLinks: ReturnType<typeof vi.fn>;
     removeById: ReturnType<typeof vi.fn>;
     listenForApplianceUpdated: ReturnType<typeof vi.fn>;
     listenForApplianceRemoved: ReturnType<typeof vi.fn>;
@@ -82,6 +84,8 @@ function createAppliancesFake(seed: EnyoAppliance[] = [], groupSeed: EnyoApplian
             const v = store.get(id);
             return v ? structuredClone(v) : null;
         }),
+        getDryContactLink: vi.fn(async () => null),
+        listDryContactLinks: vi.fn(async () => []),
         removeById: vi.fn(async (id: string) => {
             store.delete(id);
         }),
@@ -1155,6 +1159,25 @@ describe('ApplianceManager', () => {
             // accidentally exercising a live manager.
             expect(() => manager.findAppliancesByNetworkDeviceId('any')).toThrow(ApplianceManagerDisposedError);
         });
+    });
+});
+
+describe('ApplianceManager dry contact links', () => {
+    it('reads one link and all links through the SDK, without listAll', async () => {
+        const heatpump = makeAppliance('hp-1', {}, 'SN-HP');
+        const link = {dryContactApplianceId: 'contact-0', appliance: heatpump, relayIndex: 0};
+        const sdk = createAppliancesFake([]);
+        sdk.getDryContactLink.mockResolvedValueOnce(link);
+        sdk.listDryContactLinks.mockResolvedValueOnce([link]);
+        const manager = await ApplianceManager.initialize(createEnergyAppFake(sdk), silent);
+
+        await expect(manager.findDryContactLink('contact-0')).resolves.toEqual(link);
+        expect(sdk.getDryContactLink).toHaveBeenCalledWith('contact-0');
+        await expect(manager.listDryContactLinks()).resolves.toEqual([link]);
+        await expect(manager.findDryContactLink('contact-free')).resolves.toBeNull();
+        expect(sdk.listAll).not.toHaveBeenCalled();
+
+        manager.dispose();
     });
 });
 

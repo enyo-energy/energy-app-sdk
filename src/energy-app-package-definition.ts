@@ -58,7 +58,7 @@ export enum EnergyAppPackageCategory {
      *
      * Two ways to run it:
      * - **Linked to another app's appliance** (the usual case). The app creates
-     *   one `SmartPlug` appliance per relay channel and links it to the steered
+     *   one `DryContact` appliance per relay channel and links it to the steered
      *   appliance — picked with an `appliance-select` onboarding block: an
      *   `sgReadyRelays` entry on a heat pump or a `contactRelays` entry on a
      *   wallbox, each with its `applianceId`. The energy manager then switches
