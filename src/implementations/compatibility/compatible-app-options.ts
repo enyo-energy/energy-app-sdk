@@ -16,6 +16,7 @@ import {
 import type {
     EnergyAppPackageCompatibilityModel,
     EnergyAppPackageCompatibilityVendor,
+    EnergyAppPackageConnectionOption,
     EnergyAppPackageDefinition,
 } from '../../energy-app-package-definition.js';
 import type {
@@ -70,6 +71,12 @@ export interface CompatibleAppOption<T extends CompatibleAppSource = CompatibleA
     connectionType?: EnergyAppPackageConnectionTypeEnum;
     /** Local or cloud, from `ENERGY_APP_CONNECTION_TYPE_SCOPES`; absent with {@link connectionType}. */
     scope?: EnergyAppConnectionScopeEnum;
+    /**
+     * Whether the package marks this connection as `recommended` for the
+     * device. Recommended options come first. `false` without a connection
+     * type.
+     */
+    recommended: boolean;
     /** The matching vendor entry. */
     vendor: EnergyAppPackageCompatibilityVendor;
     /**
@@ -79,9 +86,16 @@ export interface CompatibleAppOption<T extends CompatibleAppSource = CompatibleA
     model?: EnergyAppPackageCompatibilityModel;
     /** The effective status: the model's, else the vendor's, else compatible. */
     status: EnergyAppPackageCompatibilityStatus;
-    /** The model's features; empty without a model. */
+    /**
+     * The model's features that work over this connection: the model's
+     * `features` without the connection option's `unsupportedFeatures`.
+     * Empty without a model.
+     */
     features: EnergyAppModelFeatureEnum[];
-    /** The features checked and found not to work with the model; empty without a model. */
+    /**
+     * The features that do not work: the model's `unsupportedFeatures` plus
+     * the connection option's. The option's count even without a model.
+     */
     unsupportedFeatures: EnergyAppModelFeatureEnum[];
     /** How the model's declaration was verified; absent when not declared or without a model. */
     verification?: EnergyAppModelVerificationEnum;
@@ -92,9 +106,9 @@ export interface CompatibleAppOption<T extends CompatibleAppSource = CompatibleA
      * `getModelOptimizationLevel()` with the package's categories.
      */
     optimizationLevel: EnergyAppModelOptimizationLevelEnum;
-    /** The model's requirements; empty without a model. */
+    /** The model's requirements plus the connection option's, each once. */
     requirements: EnergyAppModelRequirementEnum[];
-    /** The model's limitations; empty without a model. */
+    /** The model's limitations plus the connection option's, each once. */
     limitations: EnergyAppModelLimitationEnum[];
     /**
      * The model's §14a interfaces; `undefined` when not declared or without a
@@ -116,17 +130,19 @@ export interface CompatibleAppOption<T extends CompatibleAppSource = CompatibleA
  * vendor with an empty `models` list is brand-wide and matches every model. A
  * package that declares the vendor but not the model yields nothing for it.
  *
- * Each match yields one option per effective connection type (see
+ * Each match yields one option per effective connection option (see
  * `getEffectiveConnectionTypes()`), or one option without a connection type
- * when none is declared.
+ * when none is declared. A connection option's `requirements`, `limitations`
+ * and `unsupportedFeatures` are merged into the model's.
  *
  * Order:
  * 1. compatible before not compatible;
- * 2. without a `modelName`: the vendor's `defaultEnergyApp` first;
- * 3. more declared features first;
- * 4. local before cloud, then options without a connection type;
- * 5. the vendor's `defaultEnergyApp` first (when a model was queried);
- * 6. by package name and connection type, so the order is stable.
+ * 2. `recommended` before the rest — across packages;
+ * 3. without a `modelName`: the vendor's `defaultEnergyApp` first;
+ * 4. more working features first;
+ * 5. local before cloud, then options without a connection type;
+ * 6. the vendor's `defaultEnergyApp` first (when a model was queried);
+ * 7. by package name and connection type, so the order is stable.
  *
  * @param definitions - All candidate packages.
  * @param query - The device to connect; see {@link CompatibleAppQuery}.
@@ -135,8 +151,8 @@ export interface CompatibleAppOption<T extends CompatibleAppSource = CompatibleA
  * @example
  * ```typescript
  * const options = findCompatibleAppOptions(allPackages, {vendorName: 'Daikin', modelName: 'Altherma 3 H'});
- * // [{packageName: 'daikin-modbus', connectionType: 'modbus-tcp', scope: 'local', ...},
- * //  {packageName: 'daikin-cloud', connectionType: 'cloud', scope: 'cloud', ...}]
+ * // [{packageName: 'daikin-modbus', connectionType: 'modbus-tcp', scope: 'local', recommended: true, ...},
+ * //  {packageName: 'daikin-cloud', connectionType: 'cloud', scope: 'cloud', recommended: false, ...}]
  * ```
  */
 export function findCompatibleAppOptions<T extends CompatibleAppSource>(
@@ -184,7 +200,9 @@ function matchModels(
 }
 
 /**
- * Builds the options of one matched vendor / model: one per connection type.
+ * Builds the options of one matched vendor / model: one per connection option,
+ * with the option's requirements, limitations and unsupported features merged
+ * into the model's.
  *
  * @param definition - The package.
  * @param vendor - The matched vendor entry.
@@ -202,29 +220,59 @@ function toOptions<T extends CompatibleAppSource>(
         vendor,
         model,
         status: model?.status ?? vendor.status ?? EnergyAppPackageCompatibilityStatus.Compatible,
-        features: [...(model?.features ?? [])],
-        unsupportedFeatures: [...(model?.unsupportedFeatures ?? [])],
         verification: model?.verification,
         customerNote: model?.customerNote,
         optimizationLevel: getModelOptimizationLevel(model, {
             packageCategories: definition.categories,
             vendorStatus: vendor.status,
         }),
-        requirements: [...(model?.requirements ?? [])],
-        limitations: [...(model?.limitations ?? [])],
         gridOperatorControlInterfaces: model?.gridOperatorControlInterfaces !== undefined
             ? [...model.gridOperatorControlInterfaces]
             : undefined,
         gridOperatorControl: getGridOperatorControlSummary(model),
         defaultEnergyApp: vendor.defaultEnergyApp === true,
     };
-    const types = getEffectiveConnectionTypes(definition, vendor, model);
-    if (types.length === 0) return [base];
-    return types.map((connectionType) => ({
+    const connectionOptions = getEffectiveConnectionTypes(definition, vendor, model);
+    if (connectionOptions.length === 0) {
+        return [{...base, recommended: false, ...mergeConnection(model, undefined)}];
+    }
+    return connectionOptions.map((option) => ({
         ...base,
-        connectionType,
-        scope: ENERGY_APP_CONNECTION_TYPE_SCOPES[connectionType],
+        connectionType: option.type,
+        scope: ENERGY_APP_CONNECTION_TYPE_SCOPES[option.type],
+        recommended: option.recommended === true,
+        ...mergeConnection(model, option),
     }));
+}
+
+/**
+ * Merges a connection option's differences into the model's lists.
+ *
+ * @param model - The matched model, if any.
+ * @param option - The connection option, if any.
+ * @returns The working features, unsupported features, requirements and limitations.
+ */
+function mergeConnection(
+    model: EnergyAppPackageCompatibilityModel | undefined,
+    option: EnergyAppPackageConnectionOption | undefined,
+): Pick<CompatibleAppOption, 'features' | 'unsupportedFeatures' | 'requirements' | 'limitations'> {
+    const blocked = new Set(option?.unsupportedFeatures ?? []);
+    return {
+        features: (model?.features ?? []).filter((feature) => !blocked.has(feature)),
+        unsupportedFeatures: unique([...(model?.unsupportedFeatures ?? []), ...blocked]),
+        requirements: unique([...(model?.requirements ?? []), ...(option?.requirements ?? [])]),
+        limitations: unique([...(model?.limitations ?? []), ...(option?.limitations ?? [])]),
+    };
+}
+
+/**
+ * Removes duplicates, keeping the first occurrence.
+ *
+ * @param values - The values.
+ * @returns A new array with each value once.
+ */
+function unique<V>(values: V[]): V[] {
+    return [...new Set(values)];
 }
 
 /** Sort rank of a scope: local first, then cloud, then no connection type. */
@@ -243,14 +291,78 @@ const SCOPE_RANK: Record<EnergyAppConnectionScopeEnum, number> = {
  */
 function compareOptions(a: CompatibleAppOption, b: CompatibleAppOption, modelQueried: boolean): number {
     const notCompatible = (o: CompatibleAppOption) => (o.status === EnergyAppPackageCompatibilityStatus.NotCompatible ? 1 : 0);
+    const notRecommended = (o: CompatibleAppOption) => (o.recommended ? 0 : 1);
     const notDefault = (o: CompatibleAppOption) => (o.defaultEnergyApp ? 0 : 1);
     const scopeRank = (o: CompatibleAppOption) => (o.scope !== undefined ? SCOPE_RANK[o.scope] : 2);
 
     return notCompatible(a) - notCompatible(b)
+        || notRecommended(a) - notRecommended(b)
         || (modelQueried ? 0 : notDefault(a) - notDefault(b))
         || b.features.length - a.features.length
         || scopeRank(a) - scopeRank(b)
         || notDefault(a) - notDefault(b)
         || a.packageName.localeCompare(b.packageName)
         || (a.connectionType ?? '').localeCompare(b.connectionType ?? '');
+}
+
+/** Two or more packages recommending a connection for the same device. */
+export interface ConnectionRecommendationConflict {
+    /** The vendor, as declared by the first package. */
+    vendorName: string;
+    /** The model, as declared by the first package; absent for a brand-wide vendor entry. */
+    modelName?: string;
+    /** The recommending packages and the connection type each recommends, in input order. */
+    recommendations: {packageName: string; connectionType: EnergyAppPackageConnectionTypeEnum}[];
+}
+
+/**
+ * Finds devices for which more than one package marks a connection as
+ * `recommended`. A package can only check its own list, so this runs over all
+ * packages — e.g. in the enyo Store's release check. With such a conflict
+ * {@link findCompatibleAppOptions} still lists every recommended option first
+ * and orders them by its other rules, but the recommendation no longer tells
+ * the user which one to take.
+ *
+ * Devices are compared by vendor and model name (case-insensitive); model
+ * years are not compared, so two generations count as one device. Not
+ * compatible entries are ignored.
+ *
+ * @param definitions - All packages.
+ * @returns One entry per device with two or more recommending packages; empty when there is none.
+ *
+ * @example
+ * ```typescript
+ * findConnectionRecommendationConflicts([daikinModbus, daikinCloud]);
+ * // [{vendorName: 'Daikin', modelName: 'Altherma 3 H', recommendations: [
+ * //     {packageName: 'daikin-modbus', connectionType: 'modbus-tcp'},
+ * //     {packageName: 'daikin-cloud', connectionType: 'cloud'}]}]
+ * ```
+ */
+export function findConnectionRecommendationConflicts(
+    definitions: readonly CompatibleAppSource[],
+): ConnectionRecommendationConflict[] {
+    const devices = new Map<string, ConnectionRecommendationConflict>();
+    const add = (vendorName: string, modelName: string | undefined, packageName: string, connectionType: EnergyAppPackageConnectionTypeEnum) => {
+        const key = `${normalizeCompatibilityName(vendorName)}\u0000${modelName !== undefined ? normalizeCompatibilityName(modelName) : ''}`;
+        const device = devices.get(key) ?? {vendorName, ...(modelName !== undefined && {modelName}), recommendations: []};
+        if (!device.recommendations.some((r) => r.packageName === packageName)) {
+            device.recommendations.push({packageName, connectionType});
+        }
+        devices.set(key, device);
+    };
+
+    for (const definition of definitions) {
+        for (const vendor of definition.compatibility ?? []) {
+            if (typeof vendor?.vendorName !== 'string' || vendor.status === EnergyAppPackageCompatibilityStatus.NotCompatible) continue;
+            const models = Array.isArray(vendor.models) ? vendor.models : [];
+            const entries = models.length === 0 ? [undefined] : models;
+            for (const model of entries) {
+                if (model?.status === EnergyAppPackageCompatibilityStatus.NotCompatible) continue;
+                const recommended = getEffectiveConnectionTypes(definition, vendor, model).find((o) => o.recommended === true);
+                if (recommended) add(vendor.vendorName, model?.modelName, definition.packageName, recommended.type);
+            }
+        }
+    }
+
+    return [...devices.values()].filter((device) => device.recommendations.length > 1);
 }
