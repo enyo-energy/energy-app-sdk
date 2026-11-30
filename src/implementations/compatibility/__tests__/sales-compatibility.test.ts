@@ -116,7 +116,7 @@ describe('validatePackageCompatibility — sales fields', () => {
     const run = (over: Partial<EnergyAppPackageCompatibilityModel>) =>
         validatePackageCompatibility({
             categories: [Cat.BatteryStorage],
-            connectionTypes: [C.ModbusTcp],
+            connectionTypes: [{type: C.ModbusTcp}],
             compatibility: [{vendorName: 'SENEC', models: [{modelName: 'Home V3', features: [], ...over}]}],
         });
 
@@ -157,7 +157,7 @@ describe('findCompatibleAppOptions — sales fields', () => {
     it('carries unsupported features, verification, note and optimisation level', () => {
         const note = [{language: 'de' as const, value: 'Hinweis'}];
         const [option] = findCompatibleAppOptions([{
-            packageName: 'senec', categories: [Cat.BatteryStorage], connectionTypes: [C.Cloud],
+            packageName: 'senec', categories: [Cat.BatteryStorage], connectionTypes: [{type: C.Cloud}],
             compatibility: [{vendorName: 'SENEC', models: [{
                 modelName: 'Home V3', features: [F.BatteryGridChargeFullPowerOnly],
                 unsupportedFeatures: [F.BatteryChargingFromGrid], verification: V.Lab, customerNote: note,

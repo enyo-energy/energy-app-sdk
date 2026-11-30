@@ -35,7 +35,7 @@ const vendor = (over: Partial<EnergyAppPackageCompatibilityVendor> = {}): Energy
 });
 
 const validate = (compatibility: EnergyAppPackageCompatibilityVendor[], categories?: EnergyAppPackageCategory[]) =>
-    validatePackageCompatibility({compatibility, categories, connectionTypes: [C.ModbusTcp]}, {now});
+    validatePackageCompatibility({compatibility, categories, connectionTypes: [{type: C.ModbusTcp}]}, {now});
 
 describe('validatePackageCompatibility', () => {
     it('accepts an empty list and a well-formed declaration', () => {
@@ -245,10 +245,10 @@ describe('validatePackageCompatibility — connection types', () => {
 
     it('accepts connection types on package, vendor and model', () => {
         const result = run({
-            connectionTypes: [C.ModbusTcp],
+            connectionTypes: [{type: C.ModbusTcp}],
             compatibility: [vendor({
-                connectionTypes: [C.Http],
-                models: [model({connectionTypes: [C.Eebus]})],
+                connectionTypes: [{type: C.Http}],
+                models: [model({connectionTypes: [{type: C.Eebus}]})],
             })],
         });
         expect(result).toEqual({ok: true, errors: [], warnings: []});
@@ -261,8 +261,8 @@ describe('validatePackageCompatibility — connection types', () => {
 
     it('rejects unknown values and empty lists, warns on duplicates', () => {
         const result = run({
-            connectionTypes: ['carrier-pigeon' as C],
-            compatibility: [vendor({connectionTypes: [], models: [model({connectionTypes: [C.Http, C.Http]})]})],
+            connectionTypes: [{type: 'carrier-pigeon' as C}],
+            compatibility: [vendor({connectionTypes: [], models: [model({connectionTypes: [{type: C.Http}, {type: C.Http}]})]})],
         });
         expect(result.errors.some((e) => e.includes('unknown connection type "carrier-pigeon"'))).toBe(true);
         expect(result.errors.some((e) => e.includes('connectionTypes must not be empty'))).toBe(true);
@@ -271,10 +271,10 @@ describe('validatePackageCompatibility — connection types', () => {
 
     it('warns about overrides that repeat the inherited list', () => {
         const result = run({
-            connectionTypes: [C.ModbusTcp, C.Http],
+            connectionTypes: [{type: C.ModbusTcp}, {type: C.Http}],
             compatibility: [vendor({
-                connectionTypes: [C.Http, C.ModbusTcp],
-                models: [model({connectionTypes: [C.ModbusTcp, C.Http]})],
+                connectionTypes: [{type: C.Http}, {type: C.ModbusTcp}],
+                models: [model({connectionTypes: [{type: C.ModbusTcp}, {type: C.Http}]})],
             })],
         });
         expect(result.warnings.some((w) => w.includes("repeats the package's list"))).toBe(true);
@@ -282,25 +282,61 @@ describe('validatePackageCompatibility — connection types', () => {
     });
 
     it('checks cloud against the VendorCloudAccount requirement', () => {
-        const cloudWithout = run({connectionTypes: [C.Cloud], compatibility: [vendor()]});
-        expect(cloudWithout.warnings.some((w) => w.includes('does not list the vendor-cloud-account requirement'))).toBe(true);
+        const cloudWithout = run({connectionTypes: [{type: C.Cloud}], compatibility: [vendor()]});
+        expect(cloudWithout.warnings.some((w) => w.includes('lists the vendor-cloud-account requirement'))).toBe(true);
 
         const cloudWith = run({
-            connectionTypes: [C.Cloud],
+            connectionTypes: [{type: C.Cloud}],
             compatibility: [vendor({models: [model({requirements: [R.VendorCloudAccount]})]})],
         });
         expect(cloudWith.warnings).toEqual([]);
 
         const accountWithoutCloud = run({
-            connectionTypes: [C.ModbusTcp],
+            connectionTypes: [{type: C.ModbusTcp}],
             compatibility: [vendor({models: [model({requirements: [R.VendorCloudAccount]})]})],
         });
         expect(accountWithoutCloud.warnings.some((w) => w.includes('but no connection type is cloud'))).toBe(true);
     });
 
+    it('accepts the cloud account requirement on the cloud option itself', () => {
+        const result = run({
+            connectionTypes: [{type: C.ModbusTcp, recommended: true}, {type: C.Cloud, requirements: [R.VendorCloudAccount]}],
+            compatibility: [vendor()],
+        });
+        expect(result.errors).toEqual([]);
+        expect(result.warnings).toEqual([]);
+    });
+
+    it('rejects more than one recommended option, non-object entries and unknown values on an option', () => {
+        const result = run({
+            connectionTypes: [
+                {type: C.ModbusTcp, recommended: true},
+                {type: C.Cloud, recommended: true, requirements: [R.VendorCloudAccount, 'pigeon' as R]},
+                C.Http as never,
+                {type: C.Eebus, limitations: ['slow' as L], unsupportedFeatures: ['fly' as F]},
+            ],
+            compatibility: [vendor()],
+        });
+        expect(result.errors).toEqual(expect.arrayContaining([
+            expect.stringContaining('more than one option is recommended (modbus-tcp, cloud)'),
+            expect.stringContaining('unknown requirement "pigeon"'),
+            expect.stringContaining('connectionTypes[2] must be an object'),
+            expect.stringContaining('unknown limitation "slow"'),
+            expect.stringContaining('unknown feature "fly"'),
+        ]));
+    });
+
+    it('treats an override with a different recommendation as a real override', () => {
+        const result = run({
+            connectionTypes: [{type: C.ModbusTcp, recommended: true}, {type: C.Http}],
+            compatibility: [vendor({connectionTypes: [{type: C.Http, recommended: true}, {type: C.ModbusTcp}]})],
+        });
+        expect(result.warnings.some((w) => w.includes('repeats'))).toBe(false);
+    });
+
     it('warns when device detection has no matching connection type', () => {
         const result = run({
-            connectionTypes: [C.Http],
+            connectionTypes: [{type: C.Http}],
             options: {deviceDetection: {ocpp: [{} as never]}},
             compatibility: [vendor()],
         });
@@ -308,9 +344,9 @@ describe('validatePackageCompatibility — connection types', () => {
     });
 
     it('warns about the dry-contact category without the dry-contact connection type', () => {
-        const without = run({categories: [EnergyAppPackageCategory.DryContact], connectionTypes: [C.Http], compatibility: [vendor()]});
+        const without = run({categories: [EnergyAppPackageCategory.DryContact], connectionTypes: [{type: C.Http}], compatibility: [vendor()]});
         expect(without.warnings.some((w) => w.includes('category dry-contact without connection type dry-contact'))).toBe(true);
-        const withType = run({categories: [EnergyAppPackageCategory.DryContact], connectionTypes: [C.DryContact], compatibility: [vendor()]});
+        const withType = run({categories: [EnergyAppPackageCategory.DryContact], connectionTypes: [{type: C.DryContact}], compatibility: [vendor()]});
         expect(withType.warnings).toEqual([]);
     });
 });

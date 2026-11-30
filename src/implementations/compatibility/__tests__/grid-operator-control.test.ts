@@ -32,7 +32,7 @@ describe('validatePackageCompatibility — gridOperatorControlInterfaces', () =>
     const run = (model: Partial<EnergyAppPackageCompatibilityModel>, category = EnergyAppPackageCategory.HeatPump) =>
         validatePackageCompatibility({
             categories: [category],
-            connectionTypes: [C.ModbusTcp],
+            connectionTypes: [{type: C.ModbusTcp}],
             compatibility: [{vendorName: 'Vaillant', models: [{modelName: 'aroTHERM plus', features: [], ...model}]}],
         });
 
@@ -69,7 +69,7 @@ describe('findCompatibleAppOptions — §14a', () => {
     it('carries the interfaces and their summary', () => {
         const [option] = findCompatibleAppOptions([{
             packageName: 'vaillant-local',
-            connectionTypes: [C.Eebus],
+            connectionTypes: [{type: C.Eebus}],
             compatibility: [{vendorName: 'Vaillant', models: [
                 {modelName: 'aroTHERM plus', features: [], gridOperatorControlInterfaces: [I.Eebus, I.SwitchingContact]},
             ]}],
@@ -78,7 +78,7 @@ describe('findCompatibleAppOptions — §14a', () => {
         expect(option.gridOperatorControl).toBe(S.DigitalAndSwitchingContact);
 
         const [vendorOnly] = findCompatibleAppOptions([{
-            packageName: 'vaillant-local', connectionTypes: [C.Eebus],
+            packageName: 'vaillant-local', connectionTypes: [{type: C.Eebus}],
             compatibility: [{vendorName: 'Vaillant', models: []}],
         }], {vendorName: 'Vaillant'});
         expect(vendorOnly.gridOperatorControlInterfaces).toBeUndefined();

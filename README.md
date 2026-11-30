@@ -4005,10 +4005,10 @@ model's category and a note without German or English.
 ### Connection types
 
 Several apps can support the same device: a heat pump through the vendor cloud, through Modbus TCP
-and through a dry-contact relay on its SG Ready inputs. `connectionTypes`
-(`EnergyAppPackageConnectionTypeEnum`) tells them apart, so the user can choose between them.
+and through a dry-contact relay on its SG Ready inputs. `connectionTypes` lists how an app connects,
+one option per way, so the user can choose between them.
 
-| Value | Connects through |
+| Value (`type`) | Connects through |
 |---|---|
 | `cloud` | The vendor's cloud API (pair it with the `VendorCloudAccount` requirement) |
 | `modbus-tcp` / `modbus-rtu` | Modbus over the network / an RS485 cable to the box |
@@ -4016,35 +4016,71 @@ and through a dry-contact relay on its SG Ready inputs. `connectionTypes`
 | `ocpp` | The charger connects to the box as its central system |
 | `dry-contact` | A potential-free relay wired to the device's inputs (e.g. SG Ready) |
 
-Declare the list on the package. A vendor or model that connects differently declares its own
-list, which replaces the inherited one; `getEffectiveConnectionTypes(definition, vendor, model)`
-resolves which list applies. An app with several types is offered once per type.
+Each entry is an `EnergyAppPackageConnectionOption`:
+
+| Field | Meaning |
+|---|---|
+| `type` | The connection type; each at most once per list |
+| `recommended` | `true` marks the connection enyo recommends; at most one per list |
+| `requirements` | What this connection needs on top of the model's requirements, e.g. `VendorCloudAccount` |
+| `limitations` | What this connection restricts on top of the model's limitations, e.g. `DelayedReadings` |
+| `unsupportedFeatures` | Model features that do not work over this connection |
+
+The model's `features`, `requirements` and `limitations` describe the device and hold for every
+option; an option only adds what its connection changes.
 
 ```typescript
-connectionTypes: [EnergyAppPackageConnectionTypeEnum.ModbusTcp],
+// One app, two ways to connect — Modbus TCP recommended
+connectionTypes: [
+    {type: EnergyAppPackageConnectionTypeEnum.ModbusTcp, recommended: true},
+    {
+        type: EnergyAppPackageConnectionTypeEnum.Cloud,
+        requirements: [R.VendorCloudAccount],
+        limitations: [L.DelayedReadings],
+        unsupportedFeatures: [F.HeatpumpDhwBoost],
+    },
+],
 compatibility: [{vendorName: 'Daikin', models: [
-    {modelName: 'Altherma 3 H', features: [F.HeatpumpDhwBoost]},
+    {modelName: 'Altherma 3 H', features: [F.HeatpumpDhwBoost, F.HeatpumpTemperatureSetpoint]},
     // No Modbus on this series: the app uses its local HTTP API
     {modelName: 'Altherma 4 H', features: [F.HeatpumpDhwBoost],
-     connectionTypes: [EnergyAppPackageConnectionTypeEnum.Http]},
+     connectionTypes: [{type: EnergyAppPackageConnectionTypeEnum.Http}]},
 ]}],
 ```
 
-`findCompatibleAppOptions(definitions, {vendorName, modelName?, year?})` is how the enyo Store and
-onboarding build the choice: one option per package and connection type, with the model's
-features, requirements and limitations and the `scope` (`local` / `cloud`, from
-`ENERGY_APP_CONNECTION_TYPE_SCOPES`). The options are ordered:
+Declare the list on the package. A vendor or model that connects differently declares its own list,
+which replaces the inherited one as a whole, `recommended` included;
+`getEffectiveConnectionTypes(definition, vendor, model)` resolves which list applies.
+
+**Choosing a connection.** `findCompatibleAppOptions(definitions, {vendorName, modelName?, year?})` is
+how the enyo Store and onboarding build the choice: one option per package and connection option,
+with `recommended`, the `scope` (`local` / `cloud`, from `ENERGY_APP_CONNECTION_TYPE_SCOPES`), and the
+model's features, requirements and limitations with the connection option merged in. The options are
+ordered:
 
 1. compatible before not compatible;
-2. by `defaultEnergyApp` when only the vendor is known;
-3. by number of declared features;
-4. local before cloud.
+2. recommended first, across all packages;
+3. by `defaultEnergyApp` when only the vendor is known;
+4. by number of working features;
+5. local before cloud.
 
-`validatePackageCompatibility()` rejects unknown values and empty lists. It warns when:
+The user's choice reaches the app as `connectionType` on every onboarding request; a guide can be
+limited to one connection type with its own `connectionType`, and the app records the choice on its
+appliances as `metadata.packageConnectionType`.
+
+**Recommendation across apps.** Each package marks its own recommendation. When two apps for the
+same device each recommend a connection — a Modbus app and a cloud app, say — the recommendation no
+longer helps the user. `findConnectionRecommendationConflicts(definitions)` lists such devices; run
+it over all packages, e.g. before a release.
+
+`validatePackageCompatibility()` rejects an empty list, an entry that is not an object, an unknown
+`type`, more than one `recommended` option in a list, and unknown requirements, limitations or
+features on an option. It warns when:
 
 - no connection type is declared anywhere;
-- an override repeats the inherited list;
-- `cloud` and `VendorCloudAccount` do not come together;
+- a type is listed twice, or an override repeats the inherited list;
+- a `cloud` option has no `VendorCloudAccount` (on the option or the model), or the model requires it
+  without a `cloud` option;
 - a `deviceDetection` method (Modbus, HTTP, OCPP, EEBus, MQTT) has no matching connection type;
 - the `DryContact` category is used without the `dry-contact` connection type.
 
@@ -4629,7 +4665,7 @@ covers relays on a wallbox's enable or power reduction input (`ChargingStartStop
 
 ```typescript
 categories: [EnergyAppPackageCategory.DryContact],
-connectionTypes: [EnergyAppPackageConnectionTypeEnum.DryContact],
+connectionTypes: [{type: EnergyAppPackageConnectionTypeEnum.DryContact}],
 compatibility: [{vendorName: 'Shelly', models: [
     {modelName: 'Shelly Pro 2', features: [F.HeatpumpSgReady, F.HeatpumpDhwBoost, F.GridOperatorConsumptionLimitation]},
 ]}],

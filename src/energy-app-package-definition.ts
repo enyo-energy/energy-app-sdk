@@ -89,7 +89,8 @@ export enum EnergyAppPackageCategory {
  * fast readings arrive. The enyo Store and onboarding list one option per
  * package and connection type (see `findCompatibleAppOptions()`).
  *
- * Declared in {@link EnergyAppPackageDefinition.connectionTypes} and, where a
+ * Declared as the `type` of an {@link EnergyAppPackageConnectionOption} in
+ * {@link EnergyAppPackageDefinition.connectionTypes} and, where a
  * vendor or model differs from that default, in
  * {@link EnergyAppPackageCompatibilityVendor.connectionTypes} or
  * {@link EnergyAppPackageCompatibilityModel.connectionTypes}.
@@ -119,6 +120,68 @@ export enum EnergyAppPackageConnectionTypeEnum {
      * inputs, e.g. SG Ready. The app talks to the relay, not to the device.
      */
     DryContact = 'dry-contact',
+}
+
+/**
+ * One way an Energy App connects to its devices: a
+ * {@link EnergyAppPackageConnectionTypeEnum | connection type}, whether enyo
+ * recommends it, and what differs for the device when it is connected this
+ * way.
+ *
+ * A package that connects in several ways lists one option per way in
+ * {@link EnergyAppPackageDefinition.connectionTypes}; the enyo Store and
+ * onboarding then offer the app once per option, and the user picks one (see
+ * `findCompatibleAppOptions()`). The choice reaches the app as `connectionType`
+ * on every onboarding request and is stored on the appliance as
+ * `metadata.packageConnectionType`.
+ *
+ * The model's own `features`, `requirements` and `limitations` describe the
+ * device and hold for every option. An option only adds what this one
+ * connection changes: what the user needs for it, what it limits, and which of
+ * the model's features do not work over it.
+ *
+ * @example
+ * ```typescript
+ * connectionTypes: [
+ *     {type: EnergyAppPackageConnectionTypeEnum.ModbusTcp, recommended: true},
+ *     {
+ *         type: EnergyAppPackageConnectionTypeEnum.Cloud,
+ *         requirements: [EnergyAppModelRequirementEnum.VendorCloudAccount],
+ *         limitations: [EnergyAppModelLimitationEnum.DelayedReadings],
+ *         unsupportedFeatures: [EnergyAppModelFeatureEnum.HeatpumpDhwBoost],
+ *     },
+ * ],
+ * ```
+ */
+export interface EnergyAppPackageConnectionOption {
+    /** How the app connects. Each type at most once per list. */
+    type: EnergyAppPackageConnectionTypeEnum;
+    /**
+     * `true` marks the connection enyo recommends for the device — e.g. Modbus
+     * TCP over the vendor cloud. The enyo Store and onboarding show it as
+     * recommended and list it first, also ahead of other apps for the same
+     * device. At most one option per list; when two apps recommend a
+     * connection for the same device, `findConnectionRecommendationConflicts()`
+     * reports it.
+     */
+    recommended?: boolean;
+    /**
+     * What the user or installer needs for this connection, on top of the
+     * model's own `requirements` — e.g. `VendorCloudAccount` for `cloud`, or
+     * `InstallerEnablement` for Modbus TCP that has to be switched on.
+     */
+    requirements?: EnergyAppModelRequirementEnum[];
+    /**
+     * Restrictions of this connection, on top of the model's own
+     * `limitations` — e.g. `DelayedReadings` for a vendor cloud.
+     */
+    limitations?: EnergyAppModelLimitationEnum[];
+    /**
+     * Features of the model that do not work over this connection, e.g. a hot
+     * water boost the vendor cloud does not expose. They are removed from the
+     * option's features and listed as unsupported.
+     */
+    unsupportedFeatures?: EnergyAppModelFeatureEnum[];
 }
 
 /**
@@ -661,15 +724,17 @@ export interface EnergyAppPackageCompatibilityModel {
      */
     limitations?: EnergyAppModelLimitationEnum[];
     /**
-     * Optional connection types for this model, when they differ from its
+     * Optional connection options for this model, when they differ from its
      * vendor's ({@link EnergyAppPackageCompatibilityVendor.connectionTypes}) or
      * the package's ({@link EnergyAppPackageDefinition.connectionTypes}) — for
-     * example Modbus TCP for one series and a local HTTP API for another.
+     * example Modbus TCP for one series and a local HTTP API for another, or a
+     * different recommendation.
      *
-     * Replaces the inherited list as a whole. Omit it when the inherited list
-     * fits; `getEffectiveConnectionTypes()` resolves which list applies.
+     * Replaces the inherited list as a whole, including `recommended`. Omit it
+     * when the inherited list fits; `getEffectiveConnectionTypes()` resolves
+     * which list applies.
      */
-    connectionTypes?: EnergyAppPackageConnectionTypeEnum[];
+    connectionTypes?: EnergyAppPackageConnectionOption[];
     /**
      * Optional interfaces through which the grid operator can dim this model
      * under §14a EnWG — EEBUS, Modbus, another digital interface and / or a
@@ -737,15 +802,15 @@ export interface EnergyAppPackageCompatibilityVendor {
      */
     defaultEnergyApp?: boolean;
     /**
-     * Optional connection types for this vendor's devices, when they differ
+     * Optional connection options for this vendor's devices, when they differ
      * from the package's ({@link EnergyAppPackageDefinition.connectionTypes}).
      * A model can override it again with
      * {@link EnergyAppPackageCompatibilityModel.connectionTypes}.
      *
-     * Replaces the inherited list as a whole. Omit it when the package's list
-     * fits.
+     * Replaces the inherited list as a whole, including `recommended`. Omit it
+     * when the package's list fits.
      */
-    connectionTypes?: EnergyAppPackageConnectionTypeEnum[];
+    connectionTypes?: EnergyAppPackageConnectionOption[];
 }
 
 /**
@@ -1085,15 +1150,16 @@ export interface EnergyAppPackageDefinition {
      */
     compatibility: EnergyAppPackageCompatibilityVendor[];
     /**
-     * How the app connects to its devices — the default for every vendor and
-     * model in {@link compatibility}, which can override it per vendor or
-     * model.
+     * How the app connects to its devices, one
+     * {@link EnergyAppPackageConnectionOption} per way — the default for every
+     * vendor and model in {@link compatibility}, which can override it per
+     * vendor or model.
      *
-     * When several packages support the same model, enyo lets the user choose
-     * between them by connection type (local Modbus or vendor cloud, say) and
-     * shows each option's features, requirements and limitations. List every
-     * type the app supports; with more than one, the app is offered once per
-     * type.
+     * When several packages support the same model, or one package connects
+     * in several ways, enyo lets the user choose (local Modbus or vendor
+     * cloud, say) and shows each option's features, requirements and
+     * limitations. List every way the app supports; the app is offered once
+     * per option. Mark the one enyo recommends with `recommended: true`.
      *
      * Optional for now, but `validatePackageCompatibility()` warns while no
      * connection type is declared anywhere, because enyo cannot tell the
@@ -1101,16 +1167,20 @@ export interface EnergyAppPackageDefinition {
      *
      * @example
      * ```typescript
-     * connectionTypes: [EnergyAppPackageConnectionTypeEnum.ModbusTcp],
+     * connectionTypes: [
+     *     {type: EnergyAppPackageConnectionTypeEnum.ModbusTcp, recommended: true},
+     *     {type: EnergyAppPackageConnectionTypeEnum.Cloud,
+     *      requirements: [EnergyAppModelRequirementEnum.VendorCloudAccount]},
+     * ],
      * compatibility: [{vendorName: 'Daikin', models: [
      *     {modelName: 'Altherma 3 H', features: [...]},
      *     // This series has no Modbus interface; the app uses its local HTTP API
      *     {modelName: 'Altherma 4 H', features: [...],
-     *      connectionTypes: [EnergyAppPackageConnectionTypeEnum.Http]},
+     *      connectionTypes: [{type: EnergyAppPackageConnectionTypeEnum.Http}]},
      * ]}],
      * ```
      */
-    connectionTypes?: EnergyAppPackageConnectionTypeEnum[];
+    connectionTypes?: EnergyAppPackageConnectionOption[];
     /**
      * Files shipped with this package, declared as local paths, uploaded by the
      * enyo CLI on release and served publicly from then on.

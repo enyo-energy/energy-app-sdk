@@ -10,6 +10,7 @@
 
 import {EnergyAppPackageConnectionTypeEnum} from '../../energy-app-package-definition.js';
 import type {
+    EnergyAppPackageConnectionOption,
     EnergyAppPackageCompatibilityModel,
     EnergyAppPackageCompatibilityVendor,
     EnergyAppPackageDefinition,
@@ -48,29 +49,37 @@ export const ENERGY_APP_CONNECTION_TYPE_SCOPES: Readonly<Record<EnergyAppPackage
 };
 
 /**
- * Resolves the connection types that apply to a vendor's devices or to one
+ * Resolves the connection options that apply to a vendor's devices or to one
  * model: the model's own list if it declares one, else its vendor's, else the
- * package's. A declared list replaces the inherited one as a whole.
+ * package's. A declared list replaces the inherited one as a whole, including
+ * which option is `recommended`.
  *
  * @param definition - The package, or just its `connectionTypes`.
  * @param vendor - The vendor entry, if the question is about a vendor or model.
  * @param model - The model entry, if the question is about one model.
- * @returns A copy of the applicable list; empty when nothing is declared.
+ * @returns Copies of the applicable options; empty when nothing is declared.
+ *     Entries that are not objects (e.g. a bare type string) are left out; the
+ *     package validator reports them.
  *
  * @example
  * ```typescript
  * getEffectiveConnectionTypes(
- *     {connectionTypes: [EnergyAppPackageConnectionTypeEnum.ModbusTcp]},
+ *     {connectionTypes: [{type: EnergyAppPackageConnectionTypeEnum.ModbusTcp, recommended: true}]},
  *     {vendorName: 'Daikin', models: []},
- *     {modelName: 'Altherma 4 H', features: [], connectionTypes: [EnergyAppPackageConnectionTypeEnum.Http]},
+ *     {modelName: 'Altherma 4 H', features: [], connectionTypes: [{type: EnergyAppPackageConnectionTypeEnum.Http}]},
  * );
- * // [EnergyAppPackageConnectionTypeEnum.Http]
+ * // [{type: EnergyAppPackageConnectionTypeEnum.Http}]
  * ```
  */
 export function getEffectiveConnectionTypes(
     definition: Pick<EnergyAppPackageDefinition, 'connectionTypes'>,
     vendor?: Pick<EnergyAppPackageCompatibilityVendor, 'connectionTypes'>,
     model?: Pick<EnergyAppPackageCompatibilityModel, 'connectionTypes'>,
-): EnergyAppPackageConnectionTypeEnum[] {
-    return [...(model?.connectionTypes ?? vendor?.connectionTypes ?? definition.connectionTypes ?? [])];
+): EnergyAppPackageConnectionOption[] {
+    const list: unknown = model?.connectionTypes ?? vendor?.connectionTypes ?? definition.connectionTypes ?? [];
+    if (!Array.isArray(list)) return [];
+    return list
+        .filter((option): option is EnergyAppPackageConnectionOption =>
+            option !== null && typeof option === 'object' && !Array.isArray(option))
+        .map((option) => ({...option}));
 }

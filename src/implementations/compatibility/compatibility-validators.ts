@@ -37,6 +37,7 @@ import type {
     EnergyAppPackageCompatibilityModel,
     EnergyAppPackageCompatibilityVendor,
     EnergyAppPackageCompatibilityYearRange,
+    EnergyAppPackageConnectionOption,
     EnergyAppPackageDefinition,
     EnergyAppPackageLanguage,
     EnergyAppPackageOptionsDeviceDetection,
@@ -132,13 +133,18 @@ export interface PackageCompatibilityValidationOptions {
  * consistent and fitting the model's category, and connection types known and
  * consistent with the requirements and device detection.
  *
- * Connection types ({@link EnergyAppPackageDefinition.connectionTypes}, and the
- * vendor and model overrides): an unknown value or an empty list is an error.
- * Warnings: no connection type declared anywhere; an override that repeats the
- * inherited list; `cloud` without the `VendorCloudAccount` requirement or that
- * requirement without `cloud`; a device detection method (Modbus, HTTP, OCPP,
- * EEBus, MQTT) whose connection type is declared nowhere; and the
- * `DryContact` category without the `dry-contact` connection type.
+ * Connection options ({@link EnergyAppPackageDefinition.connectionTypes}, and
+ * the vendor and model overrides): an empty list, an entry that is not an
+ * object, an unknown `type`, more than one `recommended` option in a list, and
+ * an unknown requirement, limitation or feature on an option are errors.
+ * Warnings: no connection type declared anywhere; a type listed twice; an
+ * override that repeats the inherited list; a `cloud` option without the
+ * `VendorCloudAccount` requirement (on the option or the model), or that
+ * requirement on the model without a `cloud` option; a device detection
+ * method (Modbus, HTTP, OCPP, EEBus, MQTT) whose connection type is declared
+ * nowhere; and the `DryContact` category without the `dry-contact` connection
+ * type. Whether two packages recommend a connection for the same device is
+ * checked across packages by `findConnectionRecommendationConflicts()`.
  *
  * Model names are compared case-insensitively, since a customer cannot tell
  * "ID.3" from "id.3" apart. The same model name may appear more than once for
@@ -173,7 +179,8 @@ export function validatePackageCompatibility(
     const categories = definition.categories ?? [];
     const vendorNames = new Map<string, number>();
     const declaredTypes = new Set<EnergyAppPackageConnectionTypeEnum>(
-        validateConnectionTypeList(definition.connectionTypes, 'connectionTypes', errors, warnings),
+        validateConnectionOptionList(definition.connectionTypes, 'connectionTypes', errors, warnings)
+            .map((option) => option.type),
     );
 
     compatibility.forEach((vendor, vendorIndex) => {
@@ -224,32 +231,34 @@ function validateVendorConnectionTypes(
     errors: string[],
     warnings: string[],
 ): void {
-    const vendorTypes = validateConnectionTypeList(vendor.connectionTypes, `${vendorAt}: connectionTypes`, errors, warnings);
-    vendorTypes.forEach((type) => declaredTypes.add(type));
-    if (vendor.connectionTypes !== undefined && sameTypes(vendor.connectionTypes, definition.connectionTypes)) {
+    validateConnectionOptionList(vendor.connectionTypes, `${vendorAt}: connectionTypes`, errors, warnings)
+        .forEach((option) => declaredTypes.add(option.type));
+    if (vendor.connectionTypes !== undefined && sameOptions(vendor.connectionTypes, definition.connectionTypes)) {
         warnings.push(`${vendorAt}: connectionTypes repeats the package's list — omit it.`);
     }
 
     vendor.models.forEach((model, modelIndex) => {
         const at = `${vendorAt}.models[${modelIndex}] (${model?.modelName || '?'})`;
-        validateConnectionTypeList(model?.connectionTypes, `${at}: connectionTypes`, errors, warnings)
-            .forEach((type) => declaredTypes.add(type));
+        validateConnectionOptionList(model?.connectionTypes, `${at}: connectionTypes`, errors, warnings)
+            .forEach((option) => declaredTypes.add(option.type));
         if (model?.connectionTypes !== undefined &&
-            sameTypes(model.connectionTypes, vendor.connectionTypes ?? definition.connectionTypes)) {
+            sameOptions(model.connectionTypes, vendor.connectionTypes ?? definition.connectionTypes)) {
             warnings.push(`${at}: connectionTypes repeats the inherited list — omit it.`);
         }
 
         const effective = getEffectiveConnectionTypes(definition, vendor, model);
         if (effective.length === 0 || model?.status === EnergyAppPackageCompatibilityStatus.NotCompatible) return;
-        const viaCloud = effective.includes(EnergyAppPackageConnectionTypeEnum.Cloud);
-        const needsAccount = Array.isArray(model?.requirements) &&
+        const modelNeedsAccount = Array.isArray(model?.requirements) &&
             model.requirements.includes(EnergyAppModelRequirementEnum.VendorCloudAccount);
-        if (viaCloud && !needsAccount) {
+        const cloudOptions = effective.filter((option) => option.type === EnergyAppPackageConnectionTypeEnum.Cloud);
+        const cloudWithoutAccount = cloudOptions.some((option) => !modelNeedsAccount &&
+            !(Array.isArray(option.requirements) && option.requirements.includes(EnergyAppModelRequirementEnum.VendorCloudAccount)));
+        if (cloudWithoutAccount) {
             warnings.push(
-                `${at}: connects via ${EnergyAppPackageConnectionTypeEnum.Cloud} but does not list the ` +
+                `${at}: connects via ${EnergyAppPackageConnectionTypeEnum.Cloud} but neither the option nor the model lists the ` +
                     `${EnergyAppModelRequirementEnum.VendorCloudAccount} requirement.`,
             );
-        } else if (!viaCloud && needsAccount) {
+        } else if (cloudOptions.length === 0 && modelNeedsAccount) {
             warnings.push(
                 `${at}: requires ${EnergyAppModelRequirementEnum.VendorCloudAccount} but no connection type is ` +
                     `${EnergyAppPackageConnectionTypeEnum.Cloud}.`,
@@ -301,59 +310,128 @@ function validatePackageConnectionTypes(
 }
 
 /**
- * Validates one optional connection type list: an array of known values,
- * not empty, each value once.
+ * Validates one optional connection option list: an array of objects with a
+ * known `type`, not empty, each type once, at most one `recommended`, and only
+ * known requirements, limitations and features.
  *
  * @param list - The declared list, possibly `undefined`.
  * @param at - Location and field name, used in messages.
  * @param errors - Collector for blocking problems.
  * @param warnings - Collector for advisory problems.
- * @returns The known, de-duplicated values.
+ * @returns The options with a known type, de-duplicated by type.
  */
-function validateConnectionTypeList(
-    list: readonly EnergyAppPackageConnectionTypeEnum[] | undefined,
+function validateConnectionOptionList(
+    list: readonly EnergyAppPackageConnectionOption[] | undefined,
     at: string,
     errors: string[],
     warnings: string[],
-): EnergyAppPackageConnectionTypeEnum[] {
+): EnergyAppPackageConnectionOption[] {
     if (list === undefined) return [];
-    if (Array.isArray(list) && list.length === 0) {
-        errors.push(`${at} must not be empty — omit it to inherit, or list at least one connection type.`);
-        return [];
-    }
-    const known = new Set<string>(Object.values(EnergyAppPackageConnectionTypeEnum));
     if (!Array.isArray(list)) {
         errors.push(`${at} must be an array.`);
         return [];
     }
-    const values: EnergyAppPackageConnectionTypeEnum[] = [];
-    for (const value of list) {
-        if (!known.has(value)) {
-            errors.push(`${at}: unknown connection type ${JSON.stringify(value)}.`);
-        } else if (values.includes(value)) {
-            warnings.push(`${at} lists ${value} twice.`);
-        } else {
-            values.push(value);
-        }
+    if (list.length === 0) {
+        errors.push(`${at} must not be empty — omit it to inherit, or list at least one connection option.`);
+        return [];
     }
-    return values;
+    const knownTypes = new Set<string>(Object.values(EnergyAppPackageConnectionTypeEnum));
+    const options: EnergyAppPackageConnectionOption[] = [];
+    list.forEach((option, index) => {
+        const optionAt = `${at}[${index}]`;
+        if (!option || typeof option !== 'object' || Array.isArray(option)) {
+            errors.push(`${optionAt} must be an object like {type: ${JSON.stringify(EnergyAppPackageConnectionTypeEnum.ModbusTcp)}}, got ${JSON.stringify(option)}.`);
+            return;
+        }
+        if (!knownTypes.has(option.type)) {
+            errors.push(`${optionAt}: unknown connection type ${JSON.stringify(option.type)}.`);
+            return;
+        }
+        if (option.recommended !== undefined && typeof option.recommended !== 'boolean') {
+            errors.push(`${optionAt}.recommended must be a boolean.`);
+        }
+        checkKnownValues(option.requirements, EnergyAppModelRequirementEnum, `${optionAt}.requirements`, 'requirement', errors);
+        checkKnownValues(option.limitations, EnergyAppModelLimitationEnum, `${optionAt}.limitations`, 'limitation', errors);
+        checkKnownValues(option.unsupportedFeatures, EnergyAppModelFeatureEnum, `${optionAt}.unsupportedFeatures`, 'feature', errors);
+        if (options.some((o) => o.type === option.type)) {
+            warnings.push(`${at} lists ${option.type} twice.`);
+            return;
+        }
+        options.push(option);
+    });
+    const recommended = list.filter((option) => option && typeof option === 'object' && option.recommended === true);
+    if (recommended.length > 1) {
+        errors.push(
+            `${at}: more than one option is recommended (${recommended.map((o) => o.type).join(', ')}) — mark at most one.`,
+        );
+    }
+    return options;
 }
 
 /**
- * Whether two connection type lists hold the same values, ignoring order.
+ * Checks that an optional list holds only values of an enum.
+ *
+ * @param values - The declared list, possibly `undefined`.
+ * @param enumObject - The enum the values must belong to.
+ * @param at - Location and field name, used in messages.
+ * @param what - What a value is, e.g. `requirement`, used in messages.
+ * @param errors - Collector for blocking problems.
+ */
+function checkKnownValues(
+    values: readonly string[] | undefined,
+    enumObject: Record<string, string>,
+    at: string,
+    what: string,
+    errors: string[],
+): void {
+    if (values === undefined) return;
+    if (!Array.isArray(values)) {
+        errors.push(`${at} must be an array.`);
+        return;
+    }
+    const known = new Set<string>(Object.values(enumObject));
+    for (const value of values) {
+        if (!known.has(value)) errors.push(`${at}: unknown ${what} ${JSON.stringify(value)}.`);
+    }
+}
+
+/**
+ * Whether two connection option lists declare the same options, ignoring
+ * order — same types with the same recommendation, requirements, limitations
+ * and unsupported features.
  *
  * @param a - The first list.
  * @param b - The second list, possibly `undefined`.
- * @returns `true` when both are arrays with the same set of values.
+ * @returns `true` when both are arrays with the same options.
  */
-function sameTypes(
-    a: readonly EnergyAppPackageConnectionTypeEnum[],
-    b: readonly EnergyAppPackageConnectionTypeEnum[] | undefined,
+function sameOptions(
+    a: readonly EnergyAppPackageConnectionOption[],
+    b: readonly EnergyAppPackageConnectionOption[] | undefined,
 ): boolean {
     if (!Array.isArray(a) || !Array.isArray(b)) return false;
-    const setA = new Set(a);
-    const setB = new Set(b);
-    return setA.size === setB.size && [...setA].every((type) => setB.has(type));
+    return canonicalOptions(a) === canonicalOptions(b);
+}
+
+/**
+ * A comparable string of a connection option list, independent of order.
+ *
+ * @param list - The options.
+ * @returns The canonical form.
+ */
+function canonicalOptions(list: readonly EnergyAppPackageConnectionOption[]): string {
+    const sorted = (values: readonly string[] | undefined) => [...(Array.isArray(values) ? values : [])].sort();
+    return JSON.stringify(
+        list
+            .filter((option) => option && typeof option === 'object')
+            .map((option) => ({
+                type: option.type,
+                recommended: option.recommended === true,
+                requirements: sorted(option.requirements),
+                limitations: sorted(option.limitations),
+                unsupportedFeatures: sorted(option.unsupportedFeatures),
+            }))
+            .sort((x, y) => String(x.type).localeCompare(String(y.type))),
+    );
 }
 
 /**
