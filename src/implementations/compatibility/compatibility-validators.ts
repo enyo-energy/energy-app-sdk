@@ -246,8 +246,7 @@ function validateVendorConnectionTypes(
             warnings.push(`${at}: connectionTypes repeats the inherited list — omit it.`);
         }
 
-        const effective = getEffectiveConnectionTypes(definition, vendor, model)
-            .filter((option) => option && typeof option === 'object');
+        const effective = getEffectiveConnectionTypes(definition, vendor, model);
         if (effective.length === 0 || model?.status === EnergyAppPackageCompatibilityStatus.NotCompatible) return;
         const modelNeedsAccount = Array.isArray(model?.requirements) &&
             model.requirements.includes(EnergyAppModelRequirementEnum.VendorCloudAccount);

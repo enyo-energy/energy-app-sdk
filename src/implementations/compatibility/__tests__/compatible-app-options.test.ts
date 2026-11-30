@@ -50,6 +50,12 @@ describe('getEffectiveConnectionTypes', () => {
         expect(getEffectiveConnectionTypes(pkg, {connectionTypes: [{type: C.Http}]}, {connectionTypes: [{type: C.Eebus}]})).toEqual([{type: C.Eebus}]);
         expect(getEffectiveConnectionTypes({})).toEqual([]);
     });
+
+    it('leaves out entries that are not objects', () => {
+        const malformed = {connectionTypes: ['cloud', null, [], {type: C.Http}]} as unknown as CompatibleAppSource;
+        expect(getEffectiveConnectionTypes(malformed)).toEqual([{type: C.Http}]);
+        expect(getEffectiveConnectionTypes({connectionTypes: 'cloud'} as unknown as CompatibleAppSource)).toEqual([]);
+    });
 });
 
 describe('ENERGY_APP_CONNECTION_TYPE_SCOPES', () => {
@@ -189,5 +195,45 @@ describe('findConnectionRecommendationConflicts', () => {
                 {packageName: 'daikin-cloud', connectionType: C.Cloud},
             ],
         }]);
+    });
+
+    it('compares a brand-wide vendor entry with the model entries of other packages', () => {
+        const brandWideCloud: CompatibleAppSource = {
+            packageName: 'daikin-cloud-all',
+            connectionTypes: [{type: C.Cloud, recommended: true}],
+            compatibility: [{vendorName: 'daikin', models: []}],
+        };
+        const definitions = [recommend(localApp), brandWideCloud];
+
+        expect(findCompatibleAppOptions(definitions, {vendorName: 'Daikin', modelName: 'Altherma 3 H'})
+            .filter((o) => o.recommended).map((o) => o.packageName))
+            .toEqual(expect.arrayContaining(['daikin-local', 'daikin-cloud-all']));
+        expect(findConnectionRecommendationConflicts(definitions)).toEqual([
+            {
+                vendorName: 'Daikin',
+                modelName: 'Altherma 3 H',
+                recommendations: [
+                    {packageName: 'daikin-local', connectionType: C.ModbusTcp},
+                    {packageName: 'daikin-cloud-all', connectionType: C.Cloud},
+                ],
+            },
+        ]);
+    });
+
+    it('compares brand-wide vendor entries with each other', () => {
+        const brandWide = (packageName: string, type: C): CompatibleAppSource => ({
+            packageName,
+            connectionTypes: [{type, recommended: true}],
+            compatibility: [{vendorName: 'Daikin', models: []}],
+        });
+
+        expect(findConnectionRecommendationConflicts([brandWide('a', C.Cloud), brandWide('b', C.ModbusTcp)])).toEqual([{
+            vendorName: 'Daikin',
+            recommendations: [
+                {packageName: 'a', connectionType: C.Cloud},
+                {packageName: 'b', connectionType: C.ModbusTcp},
+            ],
+        }]);
+        expect(findConnectionRecommendationConflicts([brandWide('a', C.Cloud)])).toEqual([]);
     });
 });

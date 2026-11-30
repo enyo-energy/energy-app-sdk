@@ -324,8 +324,11 @@ export interface ConnectionRecommendationConflict {
  * the user which one to take.
  *
  * Devices are compared by vendor and model name (case-insensitive); model
- * years are not compared, so two generations count as one device. Not
- * compatible entries are ignored.
+ * years are not compared, so two generations count as one device. A
+ * brand-wide vendor entry (no models) covers every model of that vendor, so
+ * its recommendation is compared with the model entries of other packages,
+ * and brand-wide entries are also compared with each other (reported without
+ * a `modelName`). Not compatible entries are ignored.
  *
  * @param definitions - All packages.
  * @returns One entry per device with two or more recommending packages; empty when there is none.
@@ -341,15 +344,16 @@ export interface ConnectionRecommendationConflict {
 export function findConnectionRecommendationConflicts(
     definitions: readonly CompatibleAppSource[],
 ): ConnectionRecommendationConflict[] {
-    const devices = new Map<string, ConnectionRecommendationConflict>();
-    const add = (vendorName: string, modelName: string | undefined, packageName: string, connectionType: EnergyAppPackageConnectionTypeEnum) => {
-        const key = `${normalizeCompatibilityName(vendorName)}\u0000${modelName !== undefined ? normalizeCompatibilityName(modelName) : ''}`;
-        const device = devices.get(key) ?? {vendorName, ...(modelName !== undefined && {modelName}), recommendations: []};
-        if (!device.recommendations.some((r) => r.packageName === packageName)) {
-            device.recommendations.push({packageName, connectionType});
-        }
-        devices.set(key, device);
-    };
+    /** One recommending entry; `modelKey` is `undefined` for a brand-wide vendor entry. */
+    interface Recommendation {
+        vendorName: string;
+        modelName?: string;
+        modelKey?: string;
+        packageName: string;
+        connectionType: EnergyAppPackageConnectionTypeEnum;
+    }
+    // Recommendations per normalized vendor name, in input order.
+    const vendors = new Map<string, Recommendation[]>();
 
     for (const definition of definitions) {
         for (const vendor of definition.compatibility ?? []) {
@@ -358,11 +362,52 @@ export function findConnectionRecommendationConflicts(
             const entries = models.length === 0 ? [undefined] : models;
             for (const model of entries) {
                 if (model?.status === EnergyAppPackageCompatibilityStatus.NotCompatible) continue;
+                if (model !== undefined && typeof model?.modelName !== 'string') continue;
                 const recommended = getEffectiveConnectionTypes(definition, vendor, model).find((o) => o.recommended === true);
-                if (recommended) add(vendor.vendorName, model?.modelName, definition.packageName, recommended.type);
+                if (!recommended) continue;
+                const vendorKey = normalizeCompatibilityName(vendor.vendorName);
+                const list = vendors.get(vendorKey) ?? [];
+                list.push({
+                    vendorName: vendor.vendorName,
+                    ...(model !== undefined && {modelName: model.modelName, modelKey: normalizeCompatibilityName(model.modelName)}),
+                    packageName: definition.packageName,
+                    connectionType: recommended.type,
+                });
+                vendors.set(vendorKey, list);
             }
         }
     }
 
-    return [...devices.values()].filter((device) => device.recommendations.length > 1);
+    /**
+     * Builds the conflict for one device from its recommendations, keeping the
+     * first recommendation per package.
+     *
+     * @param device - The recommendations that apply to the device, in input order.
+     * @param modelName - The model name to report, if any.
+     * @returns The conflict, or `undefined` when fewer than two packages recommend.
+     */
+    const toConflict = (device: Recommendation[], modelName: string | undefined): ConnectionRecommendationConflict | undefined => {
+        const recommendations: ConnectionRecommendationConflict['recommendations'] = [];
+        for (const r of device) {
+            if (!recommendations.some((x) => x.packageName === r.packageName)) {
+                recommendations.push({packageName: r.packageName, connectionType: r.connectionType});
+            }
+        }
+        if (recommendations.length < 2) return undefined;
+        return {vendorName: device[0].vendorName, ...(modelName !== undefined && {modelName}), recommendations};
+    };
+
+    const conflicts: ConnectionRecommendationConflict[] = [];
+    for (const recommendations of vendors.values()) {
+        const brandWide = toConflict(recommendations.filter((r) => r.modelKey === undefined), undefined);
+        if (brandWide) conflicts.push(brandWide);
+
+        const modelKeys = [...new Set(recommendations.flatMap((r) => (r.modelKey !== undefined ? [r.modelKey] : [])))];
+        for (const modelKey of modelKeys) {
+            const device = recommendations.filter((r) => r.modelKey === undefined || r.modelKey === modelKey);
+            const conflict = toConflict(device, recommendations.find((r) => r.modelKey === modelKey)?.modelName);
+            if (conflict) conflicts.push(conflict);
+        }
+    }
+    return conflicts;
 }

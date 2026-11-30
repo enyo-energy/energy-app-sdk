@@ -58,6 +58,8 @@ export const ENERGY_APP_CONNECTION_TYPE_SCOPES: Readonly<Record<EnergyAppPackage
  * @param vendor - The vendor entry, if the question is about a vendor or model.
  * @param model - The model entry, if the question is about one model.
  * @returns Copies of the applicable options; empty when nothing is declared.
+ *     Entries that are not objects (e.g. a bare type string) are left out; the
+ *     package validator reports them.
  *
  * @example
  * ```typescript
@@ -74,6 +76,10 @@ export function getEffectiveConnectionTypes(
     vendor?: Pick<EnergyAppPackageCompatibilityVendor, 'connectionTypes'>,
     model?: Pick<EnergyAppPackageCompatibilityModel, 'connectionTypes'>,
 ): EnergyAppPackageConnectionOption[] {
-    const list = model?.connectionTypes ?? vendor?.connectionTypes ?? definition.connectionTypes ?? [];
-    return list.map((option) => ({...option}));
+    const list: unknown = model?.connectionTypes ?? vendor?.connectionTypes ?? definition.connectionTypes ?? [];
+    if (!Array.isArray(list)) return [];
+    return list
+        .filter((option): option is EnergyAppPackageConnectionOption =>
+            option !== null && typeof option === 'object' && !Array.isArray(option))
+        .map((option) => ({...option}));
 }
