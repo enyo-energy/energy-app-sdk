@@ -11,6 +11,7 @@ import {EnyoTemperatureSensorApplianceMetadata} from "./enyo-temperature-sensor-
 import {EnyoAirConditioningApplianceMetadata} from "./enyo-air-conditioning-appliance.js";
 import {EnyoHeatingRodApplianceMetadata} from "./enyo-heating-rod-appliance.js";
 import {EnyoSmartPlugApplianceMetadata} from "./enyo-smart-plug-appliance.js";
+import {EnyoDryContactApplianceMetadata} from "./enyo-dry-contact-appliance.js";
 
 export enum EnyoApplianceTypeEnum {
     Inverter = 'Inverter',
@@ -23,6 +24,12 @@ export enum EnyoApplianceTypeEnum {
     HeatingRod = 'HeatingRod',
     /** Switchable socket / relay channel powering an arbitrary load (e.g. a Shelly channel) */
     SmartPlug = 'SmartPlug',
+    /**
+     * Potential-free relay output (dry contact, e.g. a Shelly channel) wired to
+     * a control input of another device, such as a heat pump's SG Ready inputs
+     * or a wallbox's enable input. See {@link EnyoDryContactApplianceMetadata}.
+     */
+    DryContact = 'DryContact',
 }
 
 export interface EnyoApplianceName {
@@ -458,7 +465,9 @@ export interface EnyoAppliance {
      * Automation action types this appliance can be the target of. Set by the
      * owning app when it {@link save}s the appliance — e.g. a Shelly SmartPlug
      * channel supporting on/off switching lists
-     * {@link EnyoAutomationActionTypeEnum.SmartPlugSwitch}. The automation UI
+     * {@link EnyoAutomationActionTypeEnum.SmartPlugSwitch}, a dry contact that
+     * no heat pump or wallbox links lists
+     * {@link EnyoAutomationActionTypeEnum.DryContactSwitch}. The automation UI
      * offers only appliances whose list includes the action type the user
      * selected.
      */
@@ -494,6 +503,8 @@ export interface EnyoAppliance {
     heatingRod?: EnyoHeatingRodApplianceMetadata;
     /** Optional Metadata of the Appliance if of type SmartPlug */
     smartPlug?: EnyoSmartPlugApplianceMetadata;
+    /** Optional Metadata of the Appliance if of type DryContact */
+    dryContact?: EnyoDryContactApplianceMetadata;
     /** Optional custom name for the appliance, defined by the user */
     customName?: string;
     /**

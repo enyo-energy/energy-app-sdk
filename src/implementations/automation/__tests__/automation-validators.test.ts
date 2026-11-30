@@ -92,6 +92,39 @@ describe('validateAction - smart plug min duration', () => {
     });
 });
 
+describe('validateAction - dry contact', () => {
+    const contactAction = {
+        id: 'boiler-contact',
+        type: EnyoAutomationActionTypeEnum.DryContactSwitch as const,
+        schedulingMode: EnyoAutomationSchedulingModeEnum.Mandatory,
+        targetKind: EnyoAutomationTargetKindEnum.Signal,
+        applianceId: 'shelly-ch-1',
+    };
+
+    it('accepts a signal action on a free contact', () => {
+        expect(() => validateAction(contactAction)).not.toThrow();
+        expect(() => validateAction(contactAction, 0, undefined, new Set(['shelly-ch-1']))).not.toThrow();
+    });
+
+    it('rejects a load target kind', () => {
+        expect(() => validateAction({...contactAction, targetKind: EnyoAutomationTargetKindEnum.Load})).toThrow(/targetKind/);
+    });
+
+    it('rejects a contact that is not free', () => {
+        expect(() => validateAction(contactAction, 0, undefined, new Set(['other']))).toThrow(/free dry contact/);
+    });
+
+    it('checks free contacts through validateAutomation', () => {
+        const automation = {...baseAutomation(), actions: [contactAction]};
+        expect(() => validateAutomation(automation, undefined, ['other'])).toThrow(/free dry contact/);
+        expect(() => validateAutomation(automation, undefined, ['shelly-ch-1'])).not.toThrow();
+    });
+
+    it('rejects an empty applianceId', () => {
+        expect(() => validateAction({...contactAction, applianceId: ''})).toThrow(/applianceId/);
+    });
+});
+
 describe('validateAction - mqtt template', () => {
     const mqtt = (payloadTemplate: string) => ({
         id: 'publish',

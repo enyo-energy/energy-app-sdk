@@ -46,11 +46,11 @@ const FUNCTIONS = new Set<string>(Object.values(EnyoChargerContactRelayFunctionE
  * Errors: not an array; a missing, non-integer, negative or duplicate `index`;
  * an unknown `function`; `limitKw` missing or not positive on
  * `power-reduction`, or set on another function; an empty `applianceId`; one
- * plug linked to two relays.
+ * dry contact linked to two relays.
  *
  * Warnings: two relays with the same function (for `power-reduction`, the same
- * `limitKw`), and `active` on a relay linked to a plug, whose state is read
- * from the plug.
+ * `limitKw`), and `active` on a relay linked to a dry contact, whose state is
+ * read from the dry contact.
  *
  * @param relays - The declared relays, possibly `undefined` (valid: none wired).
  * @returns The {@link ChargerContactRelaysValidationResult}.
@@ -58,7 +58,7 @@ const FUNCTIONS = new Set<string>(Object.values(EnyoChargerContactRelayFunctionE
  * @example
  * ```typescript
  * const {ok, errors} = validateChargerContactRelays([
- *     {index: 0, function: EnyoChargerContactRelayFunctionEnum.ChargingEnable, applianceId: 'plug-1'},
+ *     {index: 0, function: EnyoChargerContactRelayFunctionEnum.ChargingEnable, applianceId: 'contact-1'},
  * ]);
  * ```
  */
@@ -75,7 +75,7 @@ export function validateChargerContactRelays(
 
     const indexes = new Set<number>();
     const targets = new Set<string>();
-    const plugs = new Map<string, number>();
+    const contacts = new Map<string, number>();
 
     relays.forEach((relay: EnyoChargerApplianceContactRelay, position: number) => {
         const at = `contactRelays[${position}]`;
@@ -118,14 +118,14 @@ export function validateChargerContactRelays(
                 errors.push(`${at}: applianceId must be a non-empty string.`);
                 return;
             }
-            const other = plugs.get(relay.applianceId);
+            const other = contacts.get(relay.applianceId);
             if (other !== undefined) {
-                errors.push(`${at}: plug ${relay.applianceId} is already linked to contactRelays[${other}].`);
+                errors.push(`${at}: dry contact ${relay.applianceId} is already linked to contactRelays[${other}].`);
             } else {
-                plugs.set(relay.applianceId, position);
+                contacts.set(relay.applianceId, position);
             }
             if (relay.active !== undefined) {
-                warnings.push(`${at}: active is ignored on a relay linked to a smart plug — its state is read from the plug.`);
+                warnings.push(`${at}: active is ignored on a relay linked to a dry contact — its state is read from the dry contact.`);
             }
         }
     });

@@ -890,7 +890,7 @@ export interface EnyoOnboardingV2ZigbeePairingBlock extends EnyoOnboardingV2Pick
  * {@link EnyoOnboardingV2ApplianceSelectHandler}: the host hands it the picked
  * appliance, and the app links itself to it — by saving a heat pump with an
  * `sgReadyRelays` entry or a wallbox with a `contactRelays` entry that links
- * the app's own smart plugs — and answers with its own
+ * the app's own dry contacts — and answers with its own
  * appliance ids, which the run binds to. Without a handler the block still
  * works: the run takes `selected` and the pick stays readable as an input
  * value.

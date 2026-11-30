@@ -9,6 +9,8 @@ export enum EnergyAppApplianceTypeEnum {
     ClimateControl = 'climate-control',
     TemperatureSensor = 'temperature-sensor',
     SmartPlug = 'smart-plug',
+    /** Potential-free relay output (dry contact) wired to another device's control input */
+    DryContact = 'dry-contact',
     WashingMachine = 'washing-machine',
     Dishwasher = 'dishwasher',
     Fridge = 'fridge',

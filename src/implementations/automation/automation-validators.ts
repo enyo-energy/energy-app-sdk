@@ -2,6 +2,7 @@ import {
     EnyoAutomation,
     EnyoAutomationAction,
     EnyoAutomationActionTypeEnum,
+    EnyoAutomationDryContactSwitchAction,
     EnyoAutomationForecast,
     EnyoAutomationMqttAction,
     EnyoAutomationMqttPlaceholderEnum,
@@ -65,15 +66,22 @@ const FORECAST_RESOLUTION_SECONDS: Record<EnyoForecastResolution, number> = {
  * `applianceId` must be a member of it — use this to ensure the action targets
  * an appliance that actually supports {@link EnyoAutomationActionTypeEnum.SmartPlugSwitch}.
  *
+ * When `freeDryContactApplianceIds` is provided, every dry-contact action's
+ * `applianceId` must be a member of it — pass the ids of dry contacts that no
+ * heat pump or wallbox links.
+ *
  * @param automation - The automation to validate.
  * @param knownSmartPlugApplianceIds - Optional set/array of appliance ids that
  *   support the smart-plug-switch action; when given, smart-plug action targets
  *   are checked against it.
+ * @param freeDryContactApplianceIds - Optional set/array of ids of unlinked dry
+ *   contacts; when given, dry-contact action targets are checked against it.
  * @throws {AutomationValidationError} On the first invariant violation.
  */
 export function validateAutomation(
     automation: EnyoAutomation,
     knownSmartPlugApplianceIds?: Iterable<string>,
+    freeDryContactApplianceIds?: Iterable<string>,
 ): void {
     if (!automation || typeof automation !== 'object') {
         throw new AutomationValidationError('Automation must be an object.');
@@ -91,6 +99,7 @@ export function validateAutomation(
     }
 
     const knownIds = knownSmartPlugApplianceIds ? new Set(knownSmartPlugApplianceIds) : undefined;
+    const freeContactIds = freeDryContactApplianceIds ? new Set(freeDryContactApplianceIds) : undefined;
     const seenActionIds = new Set<string>();
     automation.actions.forEach((action, index) => {
         requireNonEmptyString(action?.id, `Automation.actions[${index}].id`);
@@ -100,7 +109,7 @@ export function validateAutomation(
             );
         }
         seenActionIds.add(action.id);
-        validateAction(action, index, knownIds);
+        validateAction(action, index, knownIds, freeContactIds);
     });
 }
 
@@ -169,12 +178,15 @@ export function validateTrigger(trigger: EnyoAutomation['trigger']): void {
  * @param index - Index of the action within its automation (for error messages).
  * @param knownSmartPlugApplianceIds - Optional set of appliance ids that support
  *   the smart-plug-switch action.
+ * @param freeDryContactApplianceIds - Optional set of ids of dry contacts that
+ *   no heat pump or wallbox links.
  * @throws {AutomationValidationError} On the first invariant violation.
  */
 export function validateAction(
     action: EnyoAutomationAction,
     index = 0,
     knownSmartPlugApplianceIds?: Set<string>,
+    freeDryContactApplianceIds?: Set<string>,
 ): void {
     const label = `Automation.actions[${index}]`;
     if (!action || typeof action !== 'object') {
@@ -189,6 +201,9 @@ export function validateAction(
             break;
         case EnyoAutomationActionTypeEnum.SmartPlugSwitch:
             validateSmartPlugSwitchAction(action, label, knownSmartPlugApplianceIds);
+            break;
+        case EnyoAutomationActionTypeEnum.DryContactSwitch:
+            validateDryContactSwitchAction(action, label, freeDryContactApplianceIds);
             break;
         default:
             throw new AutomationValidationError(
@@ -387,6 +402,24 @@ function validateMqttAction(action: EnyoAutomationMqttAction, label: string): vo
     }
     if (action.publishOptions?.retain !== undefined && typeof action.publishOptions.retain !== 'boolean') {
         throw new AutomationValidationError(`${label}.publishOptions.retain must be a boolean.`);
+    }
+}
+
+function validateDryContactSwitchAction(
+    action: EnyoAutomationDryContactSwitchAction,
+    label: string,
+    freeDryContactApplianceIds?: Set<string>,
+): void {
+    requireNonEmptyString(action.applianceId, `${label}.applianceId`);
+    if (action.targetKind !== EnyoAutomationTargetKindEnum.Signal) {
+        throw new AutomationValidationError(
+            `${label}.targetKind must be '${EnyoAutomationTargetKindEnum.Signal}' — a dry contact draws no power.`,
+        );
+    }
+    if (freeDryContactApplianceIds && !freeDryContactApplianceIds.has(action.applianceId)) {
+        throw new AutomationValidationError(
+            `${label}.applianceId does not reference a free dry contact (unlinked and supporting the dry-contact-switch action): ${action.applianceId}.`,
+        );
     }
 }
 

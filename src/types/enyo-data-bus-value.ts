@@ -43,6 +43,7 @@ import type {
     EnyoFlexibilityTargetPower
 } from "./enyo-flexibility-announcement.js";
 import {EnyoSmartPlugApplianceStateEnum} from "./enyo-smart-plug-appliance.js";
+import {EnyoDryContactApplianceStateEnum} from "./enyo-dry-contact-appliance.js";
 import type {EnyoRoomControlModeEnum} from "./enyo-temperature-sensor-appliance.js";
 import {EnyoAirConditioningApplianceModeEnum, EnyoAirConditioningOptimizationModeEnum} from "./enyo-air-conditioning-appliance.js";
 import {EnergyAppPackageCategory} from "../energy-app-package-definition.js";
@@ -2076,6 +2077,10 @@ export enum EnyoDataBusMessageEnum {
     SmartPlugValuesUpdateV1 = 'SmartPlugValuesUpdateV1',
     /** Control command: switch a smart plug / relay channel on or off. */
     SetSmartPlugSwitchV1 = 'SetSmartPlugSwitchV1',
+    /** Live state of a dry contact (potential-free relay output). */
+    DryContactValuesUpdateV1 = 'DryContactValuesUpdateV1',
+    /** Control command: close or open a dry contact. */
+    SetDryContactSwitchV1 = 'SetDryContactSwitchV1',
     /** Control command: write a measured room temperature into a heatpump that accepts it as control input. */
     SetHeatpumpRoomTemperatureV1 = 'SetHeatpumpRoomTemperatureV1',
     /** Control command: shift the heating curve of a heatpump heating circuit permanently, relative to its initial curve. Only for heatpumps declaring the `HeatingCurveOffset` feature. */
@@ -2307,6 +2312,12 @@ export interface EnyoDataBusBatteryValuesUpdateV1 extends EnyoDataBusMessage {
         dcStringInputPowerW?: number;
         /** Battery State of Charge. Value between 0 and 100 */
         batterySoC: number;
+        /**
+         * Current battery temperature, in degrees Celsius. Omit when the
+         * integration cannot read it — do not send `0` as a stand-in for
+         * "unknown".
+         */
+        batteryTemperatureC?: number;
         /** Grid operator power limitation currently applied by the battery, if any */
         gridOperatorLimit?: EnyoGridOperatorLimit;
     }
@@ -7011,6 +7022,50 @@ export interface EnyoDataBusSetSmartPlugSwitchV1 extends EnyoDataBusMessage {
          * metadata, and otherwise switch immediately.
          */
         minDurationMinutes?: number;
+        /** Optional reason why this command was issued */
+        reason?: EnyoDataBusCommandReason;
+    };
+}
+
+/**
+ * Live state of a dry contact, published by the integration that owns the
+ * {@link EnyoApplianceTypeEnum.DryContact} appliance.
+ *
+ * Send this whenever the contact state changes, including changes not caused
+ * by {@link EnyoDataBusSetDryContactSwitchV1} (e.g. switched by hand).
+ */
+export interface EnyoDataBusDryContactValuesV1 extends EnyoDataBusMessage {
+    type: 'message';
+    message: EnyoDataBusMessageEnum.DryContactValuesUpdateV1;
+    /** ID of the dry-contact appliance that delivered these values */
+    applianceId: string;
+    data: {
+        /**
+         * Current state of the contact. Omit when the integration cannot
+         * determine it — `undefined` means "not known", which is not the same
+         * as {@link EnyoDryContactApplianceStateEnum.Open}.
+         */
+        state?: EnyoDryContactApplianceStateEnum;
+    };
+}
+
+/**
+ * Command closing or opening a dry contact.
+ *
+ * Only valid for {@link EnyoApplianceTypeEnum.DryContact} appliances whose
+ * metadata does not set `controlAllowed: false`. The receiving integration
+ * should answer with an {@link EnyoDataBusCommandAcknowledgeV1} message
+ * referencing this message's `id`, and reflect the resulting state in the next
+ * {@link EnyoDataBusDryContactValuesV1}.
+ */
+export interface EnyoDataBusSetDryContactSwitchV1 extends EnyoDataBusMessage {
+    type: 'message';
+    message: EnyoDataBusMessageEnum.SetDryContactSwitchV1;
+    /** ID of the dry-contact appliance to switch */
+    applianceId: string;
+    data: {
+        /** Target state of the contact */
+        state: EnyoDryContactApplianceStateEnum;
         /** Optional reason why this command was issued */
         reason?: EnyoDataBusCommandReason;
     };

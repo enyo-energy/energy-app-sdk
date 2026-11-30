@@ -25,6 +25,7 @@ import type {EnyoTemperatureSensorApplianceMetadata} from "../../types/enyo-temp
 import type {EnyoAirConditioningApplianceMetadata} from "../../types/enyo-air-conditioning-appliance.js";
 import type {EnyoHeatingRodApplianceMetadata} from "../../types/enyo-heating-rod-appliance.js";
 import type {EnyoSmartPlugApplianceMetadata} from "../../types/enyo-smart-plug-appliance.js";
+import type {EnyoDryContactApplianceMetadata, EnyoDryContactLink} from "../../types/enyo-dry-contact-appliance.js";
 import {IdentifierStrategy} from "./identifier-strategies.js";
 
 /**
@@ -143,6 +144,7 @@ export interface ApplianceConfig {
     airConditioning?: EnyoAirConditioningApplianceMetadata;
     heatingRod?: EnyoHeatingRodApplianceMetadata;
     smartPlug?: EnyoSmartPlugApplianceMetadata;
+    dryContact?: EnyoDryContactApplianceMetadata;
     availableFeatures?: EnyoApplianceAvailableFeaturesEnum[];
     /**
      * Optional vendor- or integration-specific compatibility modes. Forwarded to
@@ -205,6 +207,7 @@ const MERGEABLE_METADATA_KEYS = [
     'airConditioning',
     'heatingRod',
     'smartPlug',
+    'dryContact',
 ] as const;
 
 /**
@@ -376,6 +379,7 @@ export class ApplianceManager {
             airConditioning: appliance.airConditioning,
             heatingRod: appliance.heatingRod,
             smartPlug: appliance.smartPlug,
+            dryContact: appliance.dryContact,
             // Conditionally spread the optional top-level fields that are NOT
             // covered by MERGEABLE_METADATA_KEYS. If they were always materialized
             // as explicit keys, an omitted (undefined) value would clobber the
@@ -604,6 +608,37 @@ export class ApplianceManager {
             this.updateCache(appliance);
         }
         return appliance;
+    }
+
+    /**
+     * Gets the heat pump or wallbox one of this app's dry contacts is wired to.
+     * Needs no `AllAppliances` permission — see
+     * {@link EnergyAppAppliance.getDryContactLink}. The linked appliance is not
+     * put into the cache, since it usually belongs to another app.
+     *
+     * @param dryContactApplianceId ID of this app's dry-contact appliance
+     * @returns The link, or `null` when no appliance links the contact
+     * @throws {ApplianceManagerDisposedError} when called after {@link dispose}
+     * @throws Any error raised by the underlying SDK call, e.g. when the contact
+     *   is not a dry contact of this app
+     */
+    async findDryContactLink(dryContactApplianceId: string): Promise<EnyoDryContactLink | null> {
+        this.throwIfDisposed();
+        return this.energyApp.useAppliances().getDryContactLink(dryContactApplianceId);
+    }
+
+    /**
+     * Gets the links of all this app's linked dry contacts — e.g. for an SG
+     * Ready app, the heat pump(s) its relays switch. Needs no `AllAppliances`
+     * permission — see {@link EnergyAppAppliance.listDryContactLinks}.
+     *
+     * @returns One link per linked dry contact; empty when none is linked
+     * @throws {ApplianceManagerDisposedError} when called after {@link dispose}
+     * @throws Any error raised by the underlying SDK call
+     */
+    async listDryContactLinks(): Promise<EnyoDryContactLink[]> {
+        this.throwIfDisposed();
+        return this.energyApp.useAppliances().listDryContactLinks();
     }
 
     /**
@@ -1279,6 +1314,8 @@ export interface PartialEnyoAppliance {
     heatingRod?: Partial<EnyoHeatingRodApplianceMetadata>;
     /** Optional Metadata of the Appliance if of type SmartPlug */
     smartPlug?: Partial<EnyoSmartPlugApplianceMetadata>;
+    /** Optional Metadata of the Appliance if of type DryContact */
+    dryContact?: Partial<EnyoDryContactApplianceMetadata>;
     /** Optional custom name for the appliance, defined by the user */
     customName?: string;
     /**

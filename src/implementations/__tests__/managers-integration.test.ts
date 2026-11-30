@@ -146,6 +146,8 @@ function createAppliancesFake(initial: EnyoAppliance[] = []) {
             const v = store.get(id);
             return v ? structuredClone(v) : null;
         }),
+        getDryContactLink: vi.fn(async () => null),
+        listDryContactLinks: vi.fn(async () => []),
         removeById: vi.fn(async (id: string) => {
             store.delete(id);
         }),
