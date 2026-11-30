@@ -1,0 +1,32 @@
+# On `develop`: build and test every push, and every pull request into `develop`.
+# Publishes nothing — releases go through `publish.yml` on `main`.
+name: develop
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+
+# A newer push to the same branch or pull request cancels the run still going.
+concurrency:
+  group: develop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+      # Runs the unit tests (`npm test`) first, then compiles — same as `publish.yml`.
+      - run: npm run build
