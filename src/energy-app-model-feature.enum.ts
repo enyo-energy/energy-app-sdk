@@ -438,12 +438,18 @@ export enum EnergyAppModelVerificationEnum {
 
 /**
  * Whether a model supports a {@link EnergyAppModelFeatureEnum feature}, as
- * returned by `getModelFeatureSupport()`: declared in `features`, declared in
- * `unsupportedFeatures`, or neither.
+ * returned by `getModelFeatureSupport()`: declared in `features` (fully, or
+ * only with an accessory), declared in `unsupportedFeatures`, or neither.
  */
 export enum EnergyAppModelFeatureSupportEnum {
-    /** Listed in the model's `features`. */
+    /** Listed in the model's `features`, and not in its `featuresRequiringAccessory`. */
     Supported = 'supported',
+    /**
+     * Listed in the model's `features` and its `featuresRequiringAccessory`:
+     * works only with an extra accessory or controller of the vendor — partial
+     * support ("teilweise"). The accessory is named in the model's `featureNotes`.
+     */
+    RequiresAccessory = 'requires-accessory',
     /** Listed in the model's `unsupportedFeatures`: checked, and it does not work. */
     Unsupported = 'unsupported',
     /** Listed in neither: nobody has said. */

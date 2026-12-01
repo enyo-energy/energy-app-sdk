@@ -834,10 +834,14 @@ export interface EnergyAppPackageCompatibilityModel {
      * Optional declared {@link features} that only work with an extra accessory
      * or controller of the vendor (e.g. a WPM heat pump manager), not with the
      * device alone. They count as supported with a restriction ("teilweise")
-     * rather than fully. Name the accessory in that feature's
-     * {@link featureNotes} entry (e.g. "mit WPM-Regler").
+     * rather than fully: `getModelFeatureSupport()` answers
+     * `requires-accessory` for them, and `getModelOptimizationLevel()` grades
+     * a model `partial` instead of `full` when one of them is needed for full
+     * optimisation. Name the accessory in that feature's {@link featureNotes}
+     * entry (e.g. "mit WPM-Regler").
      *
-     * Every entry must also be in {@link features}. Replaces the model-wide
+     * Every entry must also be in {@link features}; `validatePackageCompatibility()`
+     * rejects one that is not. Replaces the model-wide
      * `FeatureRequiresAccessory` limitation, which cannot say which feature it
      * means.
      *

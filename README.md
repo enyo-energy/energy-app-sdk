@@ -3968,8 +3968,8 @@ Sales needs to say "does not work" as clearly as "works", and how sure that answ
 
 - `unsupportedFeatures` — features checked and found not to work (e.g. `BatteryChargingFromGrid`
   for a battery that cannot be charged from the grid). A feature missing from `features` only means
-  "not declared"; `getModelFeatureSupport(model, feature)` returns `supported`, `unsupported` or
-  `unknown` (`EnergyAppModelFeatureSupportEnum`).
+  "not declared"; `getModelFeatureSupport(model, feature)` returns `supported`, `requires-accessory`
+  (listed in `featuresRequiringAccessory`), `unsupported` or `unknown` (`EnergyAppModelFeatureSupportEnum`).
 - `verification` (`EnergyAppModelVerificationEnum`) — `datasheet`, `lab` or `field`.
 - `customerNote` — a public, translated note (`[{language: 'de', value}, {language: 'en', value}]`)
   for what no enum expresses. `internalComment` stays internal.
@@ -3990,7 +3990,8 @@ Sales needs to say "does not work" as clearly as "works", and how sure that answ
 (`EnergyAppModelOptimizationLevelEnum`). The level is derived, never declared: `full` when the
 model has every control its category needs (`ENERGY_APP_MODEL_OPTIMIZATION_RULES`, e.g.
 `ChargingSchedule` for a wallbox, grid charging plus hold or discharge limitation for a battery) and
-no limitation restricts one of them; `partial` with any steering feature.
+none of them is restricted by a limitation or listed in `featuresRequiringAccessory`; `partial` with
+any steering feature.
 
 Display texts in German and English (`name` and a one-sentence `description`) for every value live
 in the SDK, each map exhaustive over its enum: `ENERGY_APP_MODEL_FEATURE_LABELS`,
@@ -4025,8 +4026,9 @@ Readout features for the comparisons: `HeatpumpHeatEnergyReadout` (heat output, 
 `HeatpumpFaultReadout`, `HeatpumpHeatingCurveReadout`, `BatteryStateReadout` and
 `PvProductionReadout`; `HeatpumpTimeProgramControl` reads and writes the device's time programs.
 Declare a readout the app cannot provide in `unsupportedFeatures`. When a feature only works with an
-extra accessory or controller of the vendor, list it in `featuresRequiringAccessory` (it then counts as
-"teilweise", not fully supported) and name the accessory in that feature's `featureNotes`. The model-wide
+extra accessory or controller of the vendor, list it in `featuresRequiringAccessory` and name the accessory in that feature's `featureNotes`.
+It then counts as "teilweise": `getModelFeatureSupport()` returns `requires-accessory`, and
+`getModelOptimizationLevel()` grades the model `partial` when such a feature is needed for `full`. The model-wide
 `FeatureRequiresAccessory` limitation is deprecated: it cannot say which feature it means.
 
 ```typescript
@@ -4052,7 +4054,7 @@ values, a non-positive interval, unknown note keys and malformed note texts; it 
 feature or requirement the model does not declare, a note longer than
 `COMPATIBILITY_SHORT_NOTE_MAX_LENGTH` (60) characters, `DelayedReadings` (on the model or an option)
 without a reading interval, the deprecated `FeatureRequiresAccessory` limitation, an accessory feature
-missing from `features` or without a `featureNotes` entry (an accessory feature also in
+without a `featureNotes` entry (an accessory feature missing from `features` or also in
 `unsupportedFeatures` is an error), a `systemType` outside
 inverters and batteries, and `pv-inverter` together with battery features.
 

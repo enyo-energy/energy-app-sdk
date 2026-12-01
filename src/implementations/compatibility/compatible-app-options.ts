@@ -134,8 +134,9 @@ export interface CompatibleAppOption<T extends CompatibleAppSource = CompatibleA
     featureNotes?: EnergyAppModelFeatureNotes;
     /**
      * The working {@link features} that need an extra accessory: the model's
-     * `featuresRequiringAccessory` without those the connection option does
-     * not support. Empty when none is declared or without a model.
+     * `featuresRequiringAccessory` limited to this option's {@link features},
+     * so never a feature the option does not offer. Empty when none is
+     * declared or without a model.
      */
     featuresRequiringAccessory: EnergyAppModelFeatureEnum[];
     /**
@@ -291,12 +292,13 @@ function mergeConnection(
     'features' | 'unsupportedFeatures' | 'requirements' | 'limitations' | 'readingIntervalSeconds' | 'requirementNotes'
     | 'featuresRequiringAccessory'> {
     const blocked = new Set(option?.unsupportedFeatures ?? []);
+    const features = (model?.features ?? []).filter((feature) => !blocked.has(feature));
     const requirementNotes = model?.requirementNotes !== undefined || option?.requirementNotes !== undefined
         ? {...model?.requirementNotes, ...option?.requirementNotes}
         : undefined;
     return {
-        features: (model?.features ?? []).filter((feature) => !blocked.has(feature)),
-        featuresRequiringAccessory: (model?.featuresRequiringAccessory ?? []).filter((feature) => !blocked.has(feature)),
+        features,
+        featuresRequiringAccessory: (model?.featuresRequiringAccessory ?? []).filter((feature) => features.includes(feature)),
         unsupportedFeatures: unique([...(model?.unsupportedFeatures ?? []), ...blocked]),
         requirements: unique([...(model?.requirements ?? []), ...(option?.requirements ?? [])]),
         limitations: unique([...(model?.limitations ?? []), ...(option?.limitations ?? [])]),

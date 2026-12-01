@@ -174,8 +174,10 @@ export interface EnergyAppModelOptimizationContext {
  * - `NotCompatible` when the model (else its vendor) is declared not compatible;
  * - `Unknown` without a model, or without a category (the model's own, else the package's);
  * - otherwise by {@link ENERGY_APP_MODEL_OPTIMIZATION_RULES}: `Full` when every
- *   `full` group is met and no declared limitation restricts one of the features
- *   that met it, `Partial` with any steering feature, else `MonitoringOnly`;
+ *   `full` group is met and none of the features that met it is restricted — by
+ *   a declared limitation or by needing an accessory
+ *   (`featuresRequiringAccessory`) — `Partial` with any steering feature, else
+ *   `MonitoringOnly`;
  *   `NotApplicable` for a category that is not steered.
  *
  * With several package categories and no model category, the best level over
@@ -196,7 +198,7 @@ export interface EnergyAppModelOptimizationContext {
  */
 export function getModelOptimizationLevel(
     model: Pick<EnergyAppPackageCompatibilityModel, 'features'> &
-        Partial<Pick<EnergyAppPackageCompatibilityModel, 'limitations' | 'category' | 'status'>> | undefined,
+        Partial<Pick<EnergyAppPackageCompatibilityModel, 'limitations' | 'featuresRequiringAccessory' | 'category' | 'status'>> | undefined,
     context: EnergyAppModelOptimizationContext = {},
 ): EnergyAppModelOptimizationLevelEnum {
     if ((model?.status ?? context.vendorStatus) === EnergyAppPackageCompatibilityStatus.NotCompatible) {
@@ -219,7 +221,8 @@ export function getModelOptimizationLevel(
  * @returns The level for that category.
  */
 function levelForCategory(
-    model: Pick<EnergyAppPackageCompatibilityModel, 'features'> & Partial<Pick<EnergyAppPackageCompatibilityModel, 'limitations'>>,
+    model: Pick<EnergyAppPackageCompatibilityModel, 'features'> &
+        Partial<Pick<EnergyAppPackageCompatibilityModel, 'limitations' | 'featuresRequiringAccessory'>>,
     category: EnergyAppPackageCategory,
 ): EnergyAppModelOptimizationLevelEnum {
     const rule = ENERGY_APP_MODEL_OPTIMIZATION_RULES[category];
@@ -234,8 +237,10 @@ function levelForCategory(
     const fullMet = fullGroups.every((group) => group.some(has));
     if (fullMet) {
         const used = fullGroups.flat().filter(has);
-        const restricted = (Array.isArray(model.limitations) ? model.limitations : [])
-            .some((limitation) => (ENERGY_APP_MODEL_LIMITATION_FEATURES[limitation] ?? []).some((f) => used.includes(f)));
+        const accessory = Array.isArray(model.featuresRequiringAccessory) ? model.featuresRequiringAccessory : [];
+        const restricted = used.some((f) => accessory.includes(f)) ||
+            (Array.isArray(model.limitations) ? model.limitations : [])
+                .some((limitation) => (ENERGY_APP_MODEL_LIMITATION_FEATURES[limitation] ?? []).some((f) => used.includes(f)));
         return restricted ? EnergyAppModelOptimizationLevelEnum.Partial : EnergyAppModelOptimizationLevelEnum.Full;
     }
     return rule.partial.some(has)

@@ -737,9 +737,9 @@ function validateModelCapabilities(
 /**
  * Validates a model's `featuresRequiringAccessory`.
  *
- * Errors: not an array, an unknown value, and a feature that is also in
- * `unsupportedFeatures`. Warnings: a duplicate, a feature missing from
- * `features` (it would mark a feature the model does not offer), a feature
+ * Errors: not an array, an unknown value, a feature that is also in
+ * `unsupportedFeatures`, and a feature missing from `features` (it would mark
+ * a feature the model does not offer). Warnings: a duplicate, a feature
  * without a `featureNotes` entry naming the accessory, and the deprecated
  * model-wide `FeatureRequiresAccessory` limitation.
  *
@@ -774,7 +774,7 @@ function validateFeaturesRequiringAccessory(
         if (unsupported.includes(feature)) {
             errors.push(`${at}: ${feature} is listed in both featuresRequiringAccessory and unsupportedFeatures.`);
         } else if (!features.includes(feature)) {
-            warnings.push(`${at}: featuresRequiringAccessory lists ${feature}, which is not in features — declare the feature too.`);
+            errors.push(`${at}: featuresRequiringAccessory lists ${feature}, which is not in features — declare the feature too.`);
         }
         if (!Array.isArray(notes[feature]) || notes[feature]!.length === 0) {
             warnings.push(`${at}: ${feature} requires an accessory, but featureNotes does not say which — e.g. "mit WPM-Regler".`);
