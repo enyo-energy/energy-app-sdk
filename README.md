@@ -4025,14 +4025,15 @@ Readout features for the comparisons: `HeatpumpHeatEnergyReadout` (heat output, 
 `HeatpumpFaultReadout`, `HeatpumpHeatingCurveReadout`, `BatteryStateReadout` and
 `PvProductionReadout`; `HeatpumpTimeProgramControl` reads and writes the device's time programs.
 Declare a readout the app cannot provide in `unsupportedFeatures`. When a feature only works with an
-extra accessory or controller of the vendor, add the `FeatureRequiresAccessory` limitation and name the
-accessory in that feature's `featureNotes`.
+extra accessory or controller of the vendor, list it in `featuresRequiringAccessory` (it then counts as
+"teilweise", not fully supported) and name the accessory in that feature's `featureNotes`. The model-wide
+`FeatureRequiresAccessory` limitation is deprecated: it cannot say which feature it means.
 
 ```typescript
 {modelName: 'WPL 25 A', category: EnergyAppPackageCategory.HeatPump,
  features: [F.HeatpumpDhwBoost, F.HeatpumpHeatEnergyReadout, F.HeatpumpFaultReadout],
  requirements: [R.Gateway],
- limitations: [L.FeatureRequiresAccessory],
+ featuresRequiringAccessory: [F.HeatpumpHeatEnergyReadout],
  readableTemperatures: [T.Outdoor, T.Flow, T.Return, T.DomesticHotWater],
  readingIntervalSeconds: 10,
  featureNotes: {
@@ -4044,12 +4045,15 @@ accessory in that feature's `featureNotes`.
  }}
 ```
 
-`findCompatibleAppOptions()` returns all five per option, with the connection option's
-`readingIntervalSeconds` and `requirementNotes` applied. `validatePackageCompatibility()` rejects unknown
+`findCompatibleAppOptions()` returns them per option (and `featuresRequiringAccessory`, limited to the
+option's working features), with the connection option's `readingIntervalSeconds` and `requirementNotes`
+applied. `validatePackageCompatibility()` rejects unknown
 values, a non-positive interval, unknown note keys and malformed note texts; it warns about a note for a
 feature or requirement the model does not declare, a note longer than
 `COMPATIBILITY_SHORT_NOTE_MAX_LENGTH` (60) characters, `DelayedReadings` (on the model or an option)
-without a reading interval, `FeatureRequiresAccessory` without `featureNotes`, a `systemType` outside
+without a reading interval, the deprecated `FeatureRequiresAccessory` limitation, an accessory feature
+missing from `features` or without a `featureNotes` entry (an accessory feature also in
+`unsupportedFeatures` is an error), a `systemType` outside
 inverters and batteries, and `pv-inverter` together with battery features.
 
 ### Connection types

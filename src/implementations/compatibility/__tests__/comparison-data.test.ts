@@ -65,7 +65,8 @@ describe('validatePackageCompatibility — comparison data', () => {
         const result = run({
             features: [F.HeatpumpDhwBoost, F.HeatpumpFaultReadout],
             requirements: [R.Gateway],
-            limitations: [L.DelayedReadings, L.FeatureRequiresAccessory],
+            limitations: [L.DelayedReadings],
+            featuresRequiringAccessory: [F.HeatpumpFaultReadout],
             readableTemperatures: [T.Flow, T.Return, T.Room],
             readingIntervalSeconds: 10,
             featureNotes: {[F.HeatpumpDhwBoost]: NOTE('bis 60 °C', 'up to 60 °C'), [F.HeatpumpFaultReadout]: NOTE('mit WPM-Regler', 'with WPM controller')},
@@ -107,9 +108,28 @@ describe('validatePackageCompatibility — comparison data', () => {
         expect(result.warnings.some((w) => w.includes(R.VendorSubscription))).toBe(false);
     });
 
-    it('warns about the accessory limitation without feature notes', () => {
-        const result = run({features: [F.HeatpumpDhwBoost], limitations: [L.FeatureRequiresAccessory]});
-        expect(result.warnings.some((w) => w.includes(`${L.FeatureRequiresAccessory} is declared without featureNotes`))).toBe(true);
+    describe('featuresRequiringAccessory', () => {
+        it('warns about the deprecated model-wide limitation', () => {
+            const result = run({features: [F.HeatpumpDhwBoost], limitations: [L.FeatureRequiresAccessory]});
+            expect(result.warnings.some((w) => w.includes(`limitation ${L.FeatureRequiresAccessory} is deprecated`))).toBe(true);
+        });
+
+        it('warns about a feature without a note naming the accessory', () => {
+            const result = run({features: [F.HeatpumpDhwBoost], featuresRequiringAccessory: [F.HeatpumpDhwBoost]});
+            expect(result.warnings).toEqual([expect.stringContaining(`${F.HeatpumpDhwBoost} requires an accessory, but featureNotes does not say which`)]);
+        });
+
+        it('warns about a feature the model does not declare, rejects one declared unsupported and unknown values', () => {
+            const result = run({
+                features: [F.HeatpumpDhwBoost],
+                unsupportedFeatures: [F.HeatpumpCooling],
+                featuresRequiringAccessory: [F.HeatpumpSgReady, F.HeatpumpCooling, 'nope' as F],
+                featureNotes: {[F.HeatpumpSgReady]: NOTE('x'), [F.HeatpumpCooling]: NOTE('x')},
+            });
+            expect(result.warnings.some((w) => w.includes(`featuresRequiringAccessory lists ${F.HeatpumpSgReady}, which is not in features`))).toBe(true);
+            expect(result.errors.some((e) => e.includes(`${F.HeatpumpCooling} is listed in both featuresRequiringAccessory and unsupportedFeatures`))).toBe(true);
+            expect(result.errors.some((e) => e.includes('unknown featuresRequiringAccessory value "nope"'))).toBe(true);
+        });
     });
 
     describe('delayed readings', () => {
@@ -208,6 +228,20 @@ describe('findCompatibleAppOptions — comparison data', () => {
         expect(cloud.featureNotes).toEqual({[F.HeatpumpDhwBoost]: NOTE('bis 60 °C')});
     });
 
+    it('drops accessory features the connection option does not support', () => {
+        const options = findCompatibleAppOptions([{
+            packageName: 'p',
+            connectionTypes: [{type: C.ModbusTcp}, {type: C.Cloud, unsupportedFeatures: [F.HeatpumpPowerModulation]}],
+            compatibility: [{vendorName: 'V', models: [{
+                modelName: 'M',
+                features: [F.HeatpumpPowerModulation, F.HeatpumpDhwBoost],
+                featuresRequiringAccessory: [F.HeatpumpPowerModulation],
+            }]}],
+        }], {vendorName: 'V', modelName: 'M'});
+        expect(options.find((o) => o.connectionType === C.ModbusTcp)!.featuresRequiringAccessory).toEqual([F.HeatpumpPowerModulation]);
+        expect(options.find((o) => o.connectionType === C.Cloud)!.featuresRequiringAccessory).toEqual([]);
+    });
+
     it('leaves the fields absent when nothing is declared', () => {
         const [option] = findCompatibleAppOptions([{
             packageName: 'p',
@@ -216,6 +250,7 @@ describe('findCompatibleAppOptions — comparison data', () => {
         expect(option.readingIntervalSeconds).toBeUndefined();
         expect(option.requirementNotes).toBeUndefined();
         expect(option.readableTemperatures).toBeUndefined();
+        expect(option.featuresRequiringAccessory).toEqual([]);
         expect(option.systemType).toBe(S.AllInOne);
     });
 });

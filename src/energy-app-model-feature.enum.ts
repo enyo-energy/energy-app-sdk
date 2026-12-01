@@ -333,9 +333,13 @@ export enum EnergyAppModelLimitationEnum {
     VendorInterfaceDeprecated = 'vendor-interface-deprecated',
     /**
      * A declared feature only works with an extra accessory or controller of the
-     * vendor (e.g. a WPM heat pump manager), not with the device alone. Say in
-     * the model's `featureNotes` which feature needs which accessory
-     * (e.g. "mit WPM-Regler"), so the restriction is shown under that feature.
+     * vendor (e.g. a WPM heat pump manager), not with the device alone.
+     *
+     * @deprecated A limitation applies to the whole model, so it cannot say
+     * which feature needs the accessory. List those features in
+     * {@link EnergyAppPackageCompatibilityModel.featuresRequiringAccessory}
+     * instead, and name the accessory in `featureNotes`.
+     * `validatePackageCompatibility()` warns while this is still declared.
      */
     FeatureRequiresAccessory = 'feature-requires-accessory',
 }

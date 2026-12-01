@@ -831,6 +831,30 @@ export interface EnergyAppPackageCompatibilityModel {
      */
     featureNotes?: EnergyAppModelFeatureNotes;
     /**
+     * Optional declared {@link features} that only work with an extra accessory
+     * or controller of the vendor (e.g. a WPM heat pump manager), not with the
+     * device alone. They count as supported with a restriction ("teilweise")
+     * rather than fully. Name the accessory in that feature's
+     * {@link featureNotes} entry (e.g. "mit WPM-Regler").
+     *
+     * Every entry must also be in {@link features}. Replaces the model-wide
+     * `FeatureRequiresAccessory` limitation, which cannot say which feature it
+     * means.
+     *
+     * @example
+     * ```typescript
+     * features: [EnergyAppModelFeatureEnum.HeatpumpPowerModulation, EnergyAppModelFeatureEnum.HeatpumpDhwBoost],
+     * featuresRequiringAccessory: [EnergyAppModelFeatureEnum.HeatpumpPowerModulation],
+     * featureNotes: {
+     *     [EnergyAppModelFeatureEnum.HeatpumpPowerModulation]: [
+     *         {language: 'de', value: 'mit WPM-Regler'},
+     *         {language: 'en', value: 'with WPM controller'},
+     *     ],
+     * },
+     * ```
+     */
+    featuresRequiringAccessory?: EnergyAppModelFeatureEnum[];
+    /**
      * Optional short customer-facing detail per declared {@link requirements
      * requirement} — which gateway, what the subscription costs. A connection
      * option's {@link EnergyAppPackageConnectionOption.requirementNotes}
