@@ -1181,13 +1181,14 @@ customer actually chose rather than only what the charger measured:
 | `priceLimitCtPerKwh` / `priceLimitSharePercent` | The ceiling itself, read according to the mode. |
 | `maxChargingPowerW` | The power the user dialled, in **Watts**. `Immediate` only. |
 | `vehicleAssignment` | `detected` \| `manual` \| `unknown` — how the session found its car. |
+| `detectedVehicleCurrentLimitA` | The ampere limit (per phase) the car itself held the session to, as the charging app detected it. A detection, not a setting; only ever rises within a session. |
 
 These mirror the fields on `StartChargeV1`: the command says what a session was
 asked for, the charge says what it ran with. `maxChargingPowerW` is the opening
 figure only — the energy manager's `SetChargerAvailablePowerV2` envelope still
 bounds the session and overrides it. Watch the units: this one is watts, while
-`EnyoChargeScheduleEntry.limitAmpere` is amperes and the superseded
-`ChangeChargingPowerV1` is kW.
+`EnyoChargeScheduleEntry.limitAmpere` and `detectedVehicleCurrentLimitA` are
+amperes per phase and the superseded `ChangeChargingPowerV1` is kW.
 
 React to charging sessions as they happen:
 
