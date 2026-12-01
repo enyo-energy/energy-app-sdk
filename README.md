@@ -410,6 +410,7 @@ Energy Apps use a granular permissions system to control access to system resour
 - **`Savings`**: Publish and read back day-scoped savings reports
 - **`EpexSpotPrices`**: Read EPEX SPOT day-ahead wholesale market prices
 - **`GridFeeRegister`** / **`GridFeeUse`**: Publish / resolve dynamic grid fees (time-variable network charges)
+- **`GridBottlenecks`**: Read the current and upcoming grid bottlenecks enyo core announced for the site's region
 - **`CommandLog`**: Record and read back the commands apps issued to appliances
 - **`Subscriptions`**: Read the subscriptions bought for the app on this device
 - **`Room`**: Read the rooms of the home the customer set up in the enyo app
@@ -2079,6 +2080,7 @@ A closed, SDK-defined set of user-facing controls the active energy manager hono
 | `AirConditioningCoolingMode` | `off` \| `boost` \| `auto`, off by default |
 | `ChargerControl` | boolean |
 | `GridOptimizedEvCharging` | boolean, off by default — cost-optimised charging on a static / time-of-use tariff avoids high grid load (by EPEX spot) |
+| `GridOptimizedBehavior` | boolean, off by default — the energy manager relieves grid bottlenecks the grid operator announced (see [Grid Bottlenecks](#grid-bottlenecks)) |
 
 An energy manager declares what it honours, next to `registerFeatures()`:
 
@@ -2123,6 +2125,7 @@ Three things to get right:
 - **The battery can be blocked from discharging under a heavy load.** `BatteryDischargeBlockAboveHomeConsumptionW` (`11000` = no discharge while the house draws more than 11 kW) keeps a sauna or an oven from emptying the battery in minutes. It is in **watts** — the validator warns below 100 W, which catches a kW value. Home consumption means the household plus every appliance the energy manager does **not** track — the same quantity as `homeConsumptionW` in the home consumption timeseries. Tracked appliances (wallbox, heat pump, heating rod, …) and the battery's own charging are excluded, so a charging car alone never trips the block. The block wins over the EV and heating rod discharge permissions; charging is unaffected. Disabled while absent or `null`. A battery held by it carries `HomeConsumptionHigh` with `context.batteryDischargeBlock.thresholdW` and `powerW` set to the current consumption.
 - **The battery can be kept from feeding selected smart plugs.** `BatteryDischargeBlockedSmartPlugs` holds the `EnyoAppliance.id`s of the `SmartPlug` appliances the user picked (`batteryDischargeBlockedSmartPlugApplianceIds: ['plug-garage-freezer']`). While a selected plug draws power, the energy manager caps the battery's discharge so that draw comes from PV or the grid; the rest of the house is served as before, and charging is unaffected. The array replaces the previous selection as a whole; `[]` or absent switches it off. The validator rejects non-string or empty ids and warns on duplicates, but cannot check that an id is a smart plug on the site — offer only the site's smart plugs, and drop an id when its appliance is removed. A battery held back by it carries `BatteryReservedFromSmartPlug` (category `BatteryState`) with `context.batteryToSmartPlug.applianceIds` (the blocked plugs drawing right now) and `powerW` set to their combined draw.
 - **Grid-optimised EV charging is about the grid, not the bill.** `GridOptimizedEvCharging` adds no charge mode. It only affects `cost-optimized` sessions while the tariff is static or time-of-use (no effect under a dynamic one): the grid energy PV does not cover is placed in the hours with the lowest EPEX spot price before the deadline — the spot price as a proxy for grid load — instead of as late as possible or in the tariff's cheap windows. PV still comes first, the deadline still holds, and a session's price ceiling still applies against the customer's own tariff. On a time-of-use tariff a low-load hour can be a more expensive one; that is the trade the owner opts into.
+- **Grid-optimised behaviour reacts to announced bottlenecks.** `GridOptimizedBehavior` is a different thing from `GridOptimizedEvCharging`: it is not about EPEX prices, and not only about the wallbox. While it is on, the energy manager reacts to the grid bottlenecks enyo core forwards from the grid operator (see [Grid Bottlenecks](#grid-bottlenecks)) — it charges the battery a little more ahead of a consumption bottleneck, reduces EV charging and covers the home from the battery during it, and keeps battery room free for a production bottleneck. It is not gated, but every reaction stays within the device's own control setting, `batteryChargeFromGrid`, charge deadlines and binding §14a limits. Commands issued for it carry `GridBottleneck` (category `GridLimitation`) with `context.gridBottleneck`.
 - **Eco mode in expensive times switches setpoints, not temperatures.** `HeatpumpEcoModeInExpensiveTimes` (needs `heatpumpControl`) lets the energy manager send `HeatpumpProgramSwitchV3` with `mode: Eco` to every zone listing `eco` in `supportedProgramModes` while the tariff is expensive, and `mode: Program` once it is not. The user's own eco temperature applies (`programModeTemperaturesC`); the energy manager only chooses *when*. "Expensive" comes from the consumption tariff — the dearest slots under a dynamic tariff, the high-price windows under a time-of-use one; under a static tariff the setting has no effect, as it has on heat pumps without `ProgramSwitch`. Each such switch carries `ElectricityPriceAboveThreshold` (category `EnergyPrice`) with `electricityPricePerKwh`.
 - **Air conditioning is a house-wide switch, a mode per direction and `controlAllowed` per unit.** `AirConditioningControl` lets the energy manager steer air conditioning at all; `AirConditioningHeatingMode` and `AirConditioningCoolingMode` say what it may do in each direction. `boost` leaves the unit running as the customer set it and only adds on top — pre-heating or pre-cooling (`SetAirConditioningTargetTemperatureV1`, or a start) while PV surplus, a cheap price or an efficient hour make it worthwhile — and never switches it off or below the customer's setting. `auto` additionally lets the energy manager start and stop the unit. Per unit, `EnyoAirConditioningApplianceMetadata.controlAllowed` decides whether it is steered at all (`false` = never). `resolveAirConditioningModes(metadata, values)` combines all of it per unit and returns `off` for a direction the unit lacks (`Heating` / `Cooling` feature); `isAirConditioningControlled()` answers only whether the unit is steered. Only an energy manager declaring `AirConditioningOptimization` acts on them. Reasons: `PvSurplusAvailable` on surplus, `ElectricityPriceBelowThreshold` in a cheap hour, `ScheduledOptimization` with `context.efficiency` / `context.forecast` for a run placed because it is more efficient now, and `SessionComplete` when the customer's setpoint is restored.
 - **Fourteen settings are gated by another** (`heatingRodMode` needs `heatingRodControl`, `batteryEvDischargeFixedWh` only applies under `batteryEvDischargeMode: 'fixed-wh'`, …). The tree is exported as `ENERGY_MANAGER_SETTING_DEPENDENCIES`, with two helpers over it: `getEnergyManagerSettingDependency(setting)` returns the direct gate and the value it must hold (or `null` for an ungated root), and `isEnergyManagerSettingActive(setting, values)` walks the whole chain — the gates are now two deep, so a Wh budget is live only when the mode is `fixed-wh` *and* battery control is on.
@@ -6003,6 +6006,53 @@ protected async handleSetStorageControl(message: EnyoDataBusSetStorageControlV2)
 
 - Use the battery only for whole grid charges in cheap hours. Send `Charge` at `maxChargingPowerW` to start one and `Auto` to release the battery. Never send PV surplus charges, `Hold`, `Discharge` or `Charge 0`.
 - Without `GridChargeFullPowerStoppable` (check with `isFullPowerGridChargeStoppable`), a started charge runs until the battery is full, even after `Auto`. Plan it as a charge to 100 % SoC at full power, regardless of `maxSoC`.
+
+## Grid Bottlenecks
+
+Grid operators report bottlenecks in parts of their grid — a congested feeder in the evening, a
+substation that cannot take more feed-in at noon. enyo core receives these notes and sends each one to
+the sites in the affected region as a `GridOperatorGridBottleneckV1` data bus message. Core decides which
+sites a bottleneck concerns, so the message carries no region. Unlike a §14a limit
+(`GridOperatorPowerLimitationV1`) it is a **soft** signal: nothing is enforced, and the energy manager
+only reacts while the owner enabled the `GridOptimizedBehavior` setting (off by default).
+
+One message carries one bottleneck (`EnyoGridBottleneck`), keyed by `bottleneckId`:
+
+| Field | Meaning |
+|---|---|
+| `active` | `true` announces or updates the bottleneck; `false` disables it (lifted by the grid operator) |
+| `bottleneckId` | Stable ID; the same ID updates or disables the bottleneck |
+| `direction` | `consumption` (reduce import) or `production` (reduce feed-in) — `EnyoGridOperatorLimitTypeEnum` |
+| `startIso` / `endIso` | The window. Started = current; later = forecast to plan for |
+| `severity` | Optional `low` / `medium` / `high` (`EnyoGridBottleneckSeverityEnum`) |
+| `targetPowerW` | Optional import / feed-in the grid operator would like the site to stay below — a target, not a limit |
+| `note` | Optional translated note from the grid operator, shown to the owner as it is |
+
+The energy manager does not have to replay every message: `useGridBottlenecks()` (permission
+`GridBottlenecks`) returns the bottlenecks currently in force — announced, not disabled, not ended —
+earliest first, and tells when one is announced, updated or disabled.
+
+```typescript
+const settings = await energyApp.useEnergyManager().getEnergyManagerSettings();
+if (settings?.supported.includes(EnergyManagerSettingEnum.GridOptimizedBehavior)
+    && settings.values.gridOptimizedBehavior === true) {
+    const bottlenecks = energyApp.useGridBottlenecks();
+    const ahead = await bottlenecks.getGridBottlenecks({
+        untilIso: new Date(Date.now() + 86_400_000).toISOString(),
+        direction: EnyoGridOperatorLimitTypeEnum.Consumption,
+    });
+    planAround(ahead); // e.g. charge the battery from the grid before the first one starts
+
+    bottlenecks.onGridBottleneckChanged(async ({type, bottleneck}) => {
+        await replan(); // announced, updated or disabled
+    });
+}
+```
+
+A command issued in reaction carries the reason `GridBottleneck` (category `GridLimitation`) with
+`context.gridBottleneck` = `{bottleneckId, direction, startIso, endIso}`, so the app can say "Charging
+reduced until 19:00 to relieve the local grid." `GridOperatorPowerLimitationActive` stays reserved for
+binding limits.
 
 ## Dynamic Grid Fees & Tariff Bonuses
 

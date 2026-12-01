@@ -222,6 +222,8 @@ export * from './types/enyo-price-schedule.js';
 export * from './types/enyo-grid-fee.js';
 export * from './types/enyo-price-composition.js';
 export * from './packages/energy-app-grid-fee.js';
+export * from './types/enyo-grid-bottleneck.js';
+export * from './packages/energy-app-grid-bottleneck.js';
 export * from './types/enyo-meter-cascade.js';
 export * from './packages/energy-app-cascade.js';
 export * from './types/enyo-webhook.js';

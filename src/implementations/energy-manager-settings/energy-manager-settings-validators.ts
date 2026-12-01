@@ -227,7 +227,7 @@ export function validateEnergyManagerSettingsState(
     // ── value formats ──────────────────────────────────────────────────────
     for (const key of ['batteryControl', 'batteryChargeFromGrid', 'heatpumpControl',
         'heatpumpEcoModeInExpensiveTimes', 'heatingRodControl', 'airConditioningControl', 'chargerControl',
-        'gridOptimizedEvCharging'] as const) {
+        'gridOptimizedEvCharging', 'gridOptimizedBehavior'] as const) {
         if (values[key] !== undefined && typeof values[key] !== 'boolean') {
             errors.push(`\`${key}\` must be a boolean when set.`);
         }

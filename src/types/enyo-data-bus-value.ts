@@ -474,6 +474,20 @@ export enum EnyoDataBusCommandReasonTypeEnum {
      */
     GridLoadOptimized = 'grid-load-optimized',
     /**
+     * Command issued to relieve a grid bottleneck the grid operator announced
+     * ({@link EnyoDataBusGridOperatorGridBottleneckV1}) — EV charging reduced
+     * or moved, the battery charged ahead of it or discharged during it. Only
+     * while the owner enabled `gridOptimizedBehavior`.
+     *
+     * A voluntary reaction to a soft signal, told apart from
+     * {@link GridOperatorPowerLimitationActive}, which is a binding §14a
+     * limit. Set {@link EnyoDataBusCommandReasonContext.gridBottleneck} with
+     * the bottleneck behind it, so the text can say "Charging reduced until
+     * 19:00 to relieve the local grid." Category
+     * {@link EnyoDataBusCommandReasonCategoryEnum.GridLimitation}.
+     */
+    GridBottleneck = 'grid-bottleneck',
+    /**
      * The battery is left to its own logic because buying in the cheap hours
      * and using the energy in the dear ones would not pay back after storage
      * losses and wear. The trough is not "expensive" — the gap between trough
@@ -998,6 +1012,11 @@ export interface EnyoDataBusCommandReasonContext {
      */
     gridLoad?: EnyoDataBusCommandReasonGridLoadContext;
     /**
+     * The grid bottleneck the command reacts to. Set on
+     * {@link EnyoDataBusCommandReasonTypeEnum.GridBottleneck}.
+     */
+    gridBottleneck?: EnyoDataBusCommandReasonGridBottleneckContext;
+    /**
      * The trough-against-peak arithmetic behind a battery buy that was or was
      * not made. Set on {@link EnyoDataBusCommandReasonTypeEnum.PriceSpreadTooSmall},
      * and alongside {@link EnyoDataBusCommandReasonTypeEnum.ElectricityPriceBelowThreshold}
@@ -1173,6 +1192,39 @@ export interface EnyoDataBusCommandReasonGridLoadContext {
     epexPricePerKwh: number;
     /** Currency of {@link epexPricePerKwh}. */
     currency: EnyoCurrencyEnum;
+}
+
+/**
+ * The bottleneck behind an
+ * {@link EnyoDataBusCommandReasonTypeEnum.GridBottleneck} decision.
+ *
+ * @example
+ * ```typescript
+ * // EV charging reduced during an evening consumption bottleneck:
+ * const reason: EnyoDataBusCommandReason = {
+ *     type: EnyoDataBusCommandReasonTypeEnum.GridBottleneck,
+ *     category: EnyoDataBusCommandReasonCategoryEnum.GridLimitation,
+ *     powerW: 4200,
+ *     context: {
+ *         gridBottleneck: {
+ *             bottleneckId: 'bn-2026-12-01-17',
+ *             direction: EnyoGridOperatorLimitTypeEnum.Consumption,
+ *             startIso: '2026-12-01T17:00:00+01:00',
+ *             endIso: '2026-12-01T19:00:00+01:00',
+ *         },
+ *     },
+ * };
+ * ```
+ */
+export interface EnyoDataBusCommandReasonGridBottleneckContext {
+    /** {@link EnyoGridBottleneck.bottleneckId} of the bottleneck reacted to. */
+    bottleneckId: string;
+    /** Whether the bottleneck is on the consumption or the production side. */
+    direction: EnyoGridOperatorLimitTypeEnum;
+    /** Start of the bottleneck, ISO 8601. */
+    startIso: string;
+    /** End of the bottleneck, ISO 8601. */
+    endIso: string;
 }
 
 /**
@@ -2021,6 +2073,12 @@ export enum EnyoDataBusMessageEnum {
     GridOperatorPowerLimitationV1 = 'GridOperatorPowerLimitationV1',
     GridOperatorPowerProductionLimitationV1 = 'GridOperatorPowerProductionLimitationV1',
     GridOperatorPowerLimitationExecutedV1 = 'GridOperatorPowerLimitationExecutedV1',
+    /**
+     * enyo core announces, updates or disables one grid bottleneck the grid
+     * operator reported for the site's region — a soft signal, not a binding
+     * §14a limit. See {@link EnyoDataBusGridOperatorGridBottleneckV1}.
+     */
+    GridOperatorGridBottleneckV1 = 'GridOperatorGridBottleneckV1',
     ResetChargerV1 = 'ResetChargerV1',
     RebootChargerV1 = 'RebootChargerV1',
     RequestChargerLogsV1 = 'RequestChargerLogsV1',
@@ -5170,6 +5228,135 @@ export interface EnyoDataBusGridOperatorPowerLimitationExecutedV1 extends EnyoDa
     data: EnyoGridOperatorLimit & {
         /** Optional reason why this limitation was executed */
         reason?: EnyoDataBusCommandReason;
+    };
+}
+
+/**
+ * How strongly a grid operator asks for relief during a
+ * {@link EnyoGridBottleneck}. Lets the energy manager weigh how much comfort
+ * or cost it trades for grid relief.
+ */
+export enum EnyoGridBottleneckSeverityEnum {
+    /** The grid is busy; shifting flexible load helps but is not urgent. */
+    Low = 'low',
+    /** The grid is near its capacity; reduce or shift what can be. */
+    Medium = 'medium',
+    /** The grid is at or over its capacity; a binding limit may follow. */
+    High = 'high',
+}
+
+/**
+ * One grid bottleneck a grid operator announced: a time window in which the
+ * local grid is congested, on the consumption or the production side.
+ *
+ * It is a **soft** signal. Unlike a §14a limit
+ * ({@link EnyoDataBusGridOperatorPowerLimitationV1}) nothing is enforced: an
+ * energy manager whose owner enabled `gridOptimizedBehavior` voluntarily
+ * relieves the grid, e.g.
+ *
+ * - **consumption bottleneck, ahead of it:** charge the battery from the grid
+ *   a little more before it starts, so the home can run from the battery during it;
+ * - **consumption bottleneck, during it:** reduce or postpone EV charging and
+ *   other flexible loads, discharge the battery to cover the home;
+ * - **production bottleneck:** keep battery room free beforehand and charge
+ *   from PV during it instead of feeding in.
+ *
+ * A bottleneck whose {@link startIso} has passed is **current**; one that
+ * starts later is **upcoming** (a forecast), which the energy manager plans
+ * for. Read them with `useGridBottlenecks()`.
+ */
+export interface EnyoGridBottleneck {
+    /**
+     * Stable ID of this bottleneck. It stays the same when the grid operator
+     * updates the bottleneck's window or severity, so a reaction can be
+     * correlated and re-planned instead of started twice.
+     */
+    bottleneckId: string;
+    /**
+     * Whether the grid is congested by consumption (too much load — reduce
+     * import) or by production (too much feed-in — reduce export).
+     */
+    direction: EnyoGridOperatorLimitTypeEnum;
+    /** Start of the bottleneck, ISO 8601. In the past or now for a current one. */
+    startIso: string;
+    /** End of the bottleneck, ISO 8601. After {@link startIso}. */
+    endIso: string;
+    /** How strongly relief is asked for. Omit when the grid operator gives no level. */
+    severity?: EnyoGridBottleneckSeverityEnum;
+    /**
+     * The power, in watts, the grid operator would like the site's grid import
+     * ({@link EnyoGridOperatorLimitTypeEnum.Consumption}) or feed-in
+     * ({@link EnyoGridOperatorLimitTypeEnum.Production}) to stay below during
+     * the bottleneck — a target, not a limit. Omit when only the window is known.
+     */
+    targetPowerW?: number;
+    /**
+     * Optional note from the grid operator, translated — e.g. why the grid is
+     * congested. Owner-facing; may be shown in the app as it is.
+     */
+    note?: EnyoPackageConfigurationTranslatedValue[];
+}
+
+/**
+ * enyo core announces, updates or disables one grid bottleneck in the site's
+ * region, directed at the energy manager.
+ *
+ * Core receives the grid operator's bottleneck notes, works out which sites
+ * lie in the affected grid region, and sends one message per bottleneck to
+ * each of them — so a message that reaches a site always concerns it, and
+ * carries no region of its own. The same message serves all
+ * three cases, keyed by {@link EnyoGridBottleneck.bottleneckId}:
+ *
+ * - **announce** — `active: true` with an ID not seen before; it may start now
+ *   (a current bottleneck) or later (a forecast);
+ * - **update** — `active: true` with a known ID; the new window, severity or
+ *   target replace the old ones;
+ * - **disable** — `active: false`; the grid operator lifted the bottleneck, and
+ *   the energy manager stops reacting to it and drops what it planned for it.
+ *
+ * A bottleneck also ends on its own at {@link EnyoGridBottleneck.endIso}; no
+ * `active: false` follows then. `useGridBottlenecks()` returns the bottlenecks
+ * the host currently holds, so an app that starts late does not depend on
+ * having seen every message.
+ *
+ * A soft signal: the energy manager reacts only while the owner enabled
+ * `EnergyManagerSettingEnum.GridOptimizedBehavior`, and never at the cost of a
+ * binding limit, a charge deadline or device protection. Commands it issues in
+ * reaction carry {@link EnyoDataBusCommandReasonTypeEnum.GridBottleneck}.
+ *
+ * @example
+ * ```typescript
+ * // Announced by core for 17:00–19:00:
+ * const announce: EnyoDataBusGridOperatorGridBottleneckV1 = {
+ *     id: 'f0c1…',
+ *     type: 'message',
+ *     message: EnyoDataBusMessageEnum.GridOperatorGridBottleneckV1,
+ *     source: EnyoSourceEnum.Cloud,
+ *     timestampIso: '2026-12-01T09:12:00+01:00',
+ *     data: {
+ *         active: true,
+ *         bottleneckId: 'bn-2026-12-01-17',
+ *         direction: EnyoGridOperatorLimitTypeEnum.Consumption,
+ *         startIso: '2026-12-01T17:00:00+01:00',
+ *         endIso: '2026-12-01T19:00:00+01:00',
+ *         severity: EnyoGridBottleneckSeverityEnum.Medium,
+ *         targetPowerW: 5000,
+ *     },
+ * };
+ *
+ * // Lifted again by the grid operator:
+ * const disable = {...announce, id: 'a7d2…', data: {...announce.data, active: false}};
+ * ```
+ */
+export interface EnyoDataBusGridOperatorGridBottleneckV1 extends EnyoDataBusMessage {
+    type: 'message';
+    message: EnyoDataBusMessageEnum.GridOperatorGridBottleneckV1;
+    data: EnyoGridBottleneck & {
+        /**
+         * `true` announces or updates the bottleneck; `false` disables it — the
+         * grid operator lifted it before its end.
+         */
+        active: boolean;
     };
 }
 
