@@ -65,6 +65,16 @@ export enum EnyoSmartPlugApplianceIconEnum {
     Workshop = 'Workshop',
     /** Car / e-bike charging via a plain socket */
     Charging = 'Charging',
+    /**
+     * Heat pump switched by a dry contact relay, e.g. SG Ready or the grid
+     * operator's lock (EVU-Sperre). Rarely sensible for a plain socket.
+     */
+    Heatpump = 'Heatpump',
+    /**
+     * Wallbox switched by a dry contact relay, e.g. charging release or power
+     * reduction input. Use {@link Charging} for charging via a plain socket.
+     */
+    Wallbox = 'Wallbox',
     /** Known load that none of the other members describe */
     Other = 'Other',
 }
