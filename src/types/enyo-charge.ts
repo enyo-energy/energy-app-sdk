@@ -298,6 +298,21 @@ export interface EnyoCharge {
      * this is what the user asked for within it.
      */
     maxChargingPowerW?: number;
+    /**
+     * Charging current the **vehicle itself** limits this session to, in
+     * **Amperes per phase**, as detected by the charging app.
+     *
+     * Many cars carry their own ceiling (an ampere setting in the car or its
+     * app). The wallbox then offers more than the car takes, which from the
+     * wallbox's side looks like a charger ignoring its setpoint. The app sets
+     * this field once the car has drawn steadily below the offer for several
+     * minutes, rounded to the whole ampere the car is set to.
+     *
+     * A detection, not a setting: nothing reads it to limit the charger.
+     * Omitted while no such limit has been seen. Within a session it only ever
+     * rises: the highest limit the car held itself to is what is recorded.
+     */
+    detectedVehicleCurrentLimitA?: number;
 }
 
 /**
