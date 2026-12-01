@@ -129,6 +129,7 @@ export const ENERGY_APP_MODEL_OPTIMIZATION_RULES: Readonly<Partial<Record<Energy
             F.HeatpumpHeatingRodControl,
             F.HeatpumpVacationMode,
             F.HeatpumpLegionellaSchedule,
+            F.HeatpumpTimeProgramControl,
         ],
     },
     [EnergyAppPackageCategory.HeatingRod]: {

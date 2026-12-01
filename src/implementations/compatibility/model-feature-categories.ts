@@ -69,10 +69,12 @@ export const ENERGY_APP_MODEL_FEATURE_CATEGORIES: Readonly<Record<EnergyAppModel
     [EnergyAppModelFeatureEnum.BatteryHold]: BATTERY_CATEGORIES,
     [EnergyAppModelFeatureEnum.BatteryManualCharge]: BATTERY_CATEGORIES,
     [EnergyAppModelFeatureEnum.BatteryBackupPower]: BATTERY_CATEGORIES,
+    [EnergyAppModelFeatureEnum.BatteryStateReadout]: BATTERY_CATEGORIES,
 
     [EnergyAppModelFeatureEnum.PvFeedInLimitation]: [EnergyAppPackageCategory.Inverter],
     [EnergyAppModelFeatureEnum.InverterPowerLimitation]: [EnergyAppPackageCategory.Inverter],
     [EnergyAppModelFeatureEnum.InverterGridOutageDetection]: [EnergyAppPackageCategory.Inverter],
+    [EnergyAppModelFeatureEnum.PvProductionReadout]: [EnergyAppPackageCategory.Inverter],
 
     [EnergyAppModelFeatureEnum.ChargingStartStop]: [EnergyAppPackageCategory.Wallbox, ...DRY_CONTACT_CATEGORIES],
     [EnergyAppModelFeatureEnum.ChargingPowerLimitation]: [EnergyAppPackageCategory.Wallbox],
@@ -100,6 +102,10 @@ export const ENERGY_APP_MODEL_FEATURE_CATEGORIES: Readonly<Record<EnergyAppModel
     [EnergyAppModelFeatureEnum.HeatpumpLegionellaSchedule]: [EnergyAppPackageCategory.HeatPump],
     [EnergyAppModelFeatureEnum.HeatpumpCooling]: [EnergyAppPackageCategory.HeatPump],
     [EnergyAppModelFeatureEnum.HeatpumpPowerReadout]: [EnergyAppPackageCategory.HeatPump],
+    [EnergyAppModelFeatureEnum.HeatpumpHeatEnergyReadout]: [EnergyAppPackageCategory.HeatPump],
+    [EnergyAppModelFeatureEnum.HeatpumpFaultReadout]: [EnergyAppPackageCategory.HeatPump],
+    [EnergyAppModelFeatureEnum.HeatpumpHeatingCurveReadout]: [EnergyAppPackageCategory.HeatPump],
+    [EnergyAppModelFeatureEnum.HeatpumpTimeProgramControl]: [EnergyAppPackageCategory.HeatPump],
 
     [EnergyAppModelFeatureEnum.HeatingRodSwitching]: [EnergyAppPackageCategory.HeatingRod],
     [EnergyAppModelFeatureEnum.HeatingRodPowerModulation]: [EnergyAppPackageCategory.HeatingRod],
@@ -194,6 +200,7 @@ export const ENERGY_APP_MODEL_LIMITATION_FEATURES: Readonly<Record<EnergyAppMode
     [EnergyAppModelLimitationEnum.SingleDeviceOnly]: [],
     [EnergyAppModelLimitationEnum.ChargingSinglePhaseOnly]: [],
     [EnergyAppModelLimitationEnum.VendorInterfaceDeprecated]: [],
+    [EnergyAppModelLimitationEnum.FeatureRequiresAccessory]: [],
 };
 
 /**

@@ -3994,7 +3994,8 @@ in the SDK, each map exhaustive over its enum: `ENERGY_APP_MODEL_FEATURE_LABELS`
 `ENERGY_APP_MODEL_REQUIREMENT_LABELS`, `ENERGY_APP_MODEL_LIMITATION_LABELS`,
 `ENERGY_APP_CONNECTION_TYPE_LABELS`, `ENERGY_APP_GRID_OPERATOR_CONTROL_INTERFACE_LABELS`,
 `ENERGY_APP_GRID_OPERATOR_CONTROL_SUMMARY_LABELS`, `ENERGY_APP_MODEL_VERIFICATION_LABELS`,
-`ENERGY_APP_MODEL_FEATURE_SUPPORT_LABELS` and `ENERGY_APP_MODEL_OPTIMIZATION_LEVEL_LABELS`.
+`ENERGY_APP_MODEL_FEATURE_SUPPORT_LABELS`, `ENERGY_APP_MODEL_OPTIMIZATION_LEVEL_LABELS`,
+`ENERGY_APP_MODEL_TEMPERATURE_LABELS` and `ENERGY_APP_MODEL_SYSTEM_TYPE_LABELS`.
 Use them instead of keeping your own texts.
 
 `findCompatibleAppOptions()` returns `unsupportedFeatures`, `verification`, `customerNote` and
@@ -4002,6 +4003,51 @@ Use them instead of keeping your own texts.
 feature listed in both `features` and `unsupportedFeatures`, and a malformed `customerNote`
 (unknown language, empty text, a language twice); it warns about an unsupported feature outside the
 model's category and a note without German or English.
+
+### Comparison data
+
+enyo's public vendor comparisons ("how well can your heat pump / PV system / wallbox be controlled?")
+are built from these declarations only, so every field left out shows as "unclear". All fields are
+optional and mean "unknown" when absent.
+
+| Field | Shown as | Notes |
+|---|---|---|
+| `readableTemperatures` | "Temperaturen": flow, return, room, … | `EnergyAppModelTemperatureEnum`; `[]` = none |
+| `readingIntervalSeconds` | "Datenaktualität": every 10 s / every 5 min | Typical interval; also on a connection option, which overrides the model's |
+| `featureNotes` | A qualifier under a feature: "bis 60 °C", "mit WPM-Regler" | Per declared feature, translated, a few words |
+| `requirementNotes` | Which gateway, what the subscription costs | Per requirement, translated; also on a connection option, overriding the model's per requirement |
+| `systemType` | PV filter: hybrid, all-in-one, without storage, retrofit | `EnergyAppModelSystemTypeEnum`, inverters and batteries only |
+
+Readout features for the comparisons: `HeatpumpHeatEnergyReadout` (heat output, for COP),
+`HeatpumpFaultReadout`, `HeatpumpHeatingCurveReadout`, `BatteryStateReadout` and
+`PvProductionReadout`; `HeatpumpTimeProgramControl` reads and writes the device's time programs.
+Declare a readout the app cannot provide in `unsupportedFeatures`. When a feature only works with an
+extra accessory or controller of the vendor, add the `FeatureRequiresAccessory` limitation and name the
+accessory in that feature's `featureNotes`.
+
+```typescript
+{modelName: 'WPL 25 A', category: EnergyAppPackageCategory.HeatPump,
+ features: [F.HeatpumpDhwBoost, F.HeatpumpHeatEnergyReadout, F.HeatpumpFaultReadout],
+ requirements: [R.Gateway],
+ limitations: [L.FeatureRequiresAccessory],
+ readableTemperatures: [T.Outdoor, T.Flow, T.Return, T.DomesticHotWater],
+ readingIntervalSeconds: 10,
+ featureNotes: {
+     [F.HeatpumpDhwBoost]: [{language: 'de', value: 'bis 60 °C'}, {language: 'en', value: 'up to 60 °C'}],
+     [F.HeatpumpHeatEnergyReadout]: [{language: 'de', value: 'mit WPM-Regler'}, {language: 'en', value: 'with WPM controller'}],
+ },
+ requirementNotes: {
+     [R.Gateway]: [{language: 'de', value: 'ISG web'}, {language: 'en', value: 'ISG web'}],
+ }}
+```
+
+`findCompatibleAppOptions()` returns all five per option, with the connection option's
+`readingIntervalSeconds` and `requirementNotes` applied. `validatePackageCompatibility()` rejects unknown
+values, a non-positive interval, unknown note keys and malformed note texts; it warns about a note for a
+feature or requirement the model does not declare, a note longer than
+`COMPATIBILITY_SHORT_NOTE_MAX_LENGTH` (60) characters, `DelayedReadings` (on the model or an option)
+without a reading interval, `FeatureRequiresAccessory` without `featureNotes`, a `systemType` outside
+inverters and batteries, and `pv-inverter` together with battery features.
 
 ### Connection types
 
@@ -4026,6 +4072,8 @@ Each entry is an `EnergyAppPackageConnectionOption`:
 | `requirements` | What this connection needs on top of the model's requirements, e.g. `VendorCloudAccount` |
 | `limitations` | What this connection restricts on top of the model's limitations, e.g. `DelayedReadings` |
 | `unsupportedFeatures` | Model features that do not work over this connection |
+| `readingIntervalSeconds` | How often fresh values arrive over this connection; overrides the model's |
+| `requirementNotes` | Short note per requirement, e.g. the subscription cost; overrides the model's per requirement |
 
 The model's `features`, `requirements` and `limitations` describe the device and hold for every
 option; an option only adds what its connection changes.
