@@ -645,7 +645,7 @@ function validateModels(
  * warning), `readingIntervalSeconds` (not a positive number an error),
  * `featureNotes` / `requirementNotes` (see `validateNoteMap`; a note for a
  * feature or requirement the model does not declare is a warning),
- * `FeatureRequiresAccessory` without any `featureNotes` (warning) and
+ * `featuresRequiringAccessory` (see `validateFeaturesRequiringAccessory`) and
  * `systemType` (see `validateSystemType`). A `DelayedReadings` limitation
  * without a reading interval is checked per connection option, in
  * `checkDelayedReadingsInterval`.
@@ -730,14 +730,56 @@ function validateModelCapabilities(
     validateNoteMap(
         model.requirementNotes, 'requirementNotes', EnergyAppModelRequirementEnum, requirements, 'requirements', at, errors, warnings,
     );
-    if (limitations.includes(EnergyAppModelLimitationEnum.FeatureRequiresAccessory) &&
-        (model.featureNotes === null || typeof model.featureNotes !== 'object' || Object.keys(model.featureNotes).length === 0)) {
+    validateFeaturesRequiringAccessory(model, features, limitations, at, errors, warnings);
+    validateSystemType(model, features, categories, at, errors, warnings);
+}
+
+/**
+ * Validates a model's `featuresRequiringAccessory`.
+ *
+ * Errors: not an array, an unknown value, a feature that is also in
+ * `unsupportedFeatures`, and a feature missing from `features` (it would mark
+ * a feature the model does not offer). Warnings: a duplicate, a feature
+ * without a `featureNotes` entry naming the accessory, and the deprecated
+ * model-wide `FeatureRequiresAccessory` limitation.
+ *
+ * @param model - The model whose declaration is checked.
+ * @param features - The model's known, de-duplicated features.
+ * @param limitations - The model's known, de-duplicated limitations.
+ * @param at - Human-readable location of the model, used in messages.
+ * @param errors - Collector for blocking problems.
+ * @param warnings - Collector for advisory problems.
+ */
+function validateFeaturesRequiringAccessory(
+    model: EnergyAppPackageCompatibilityModel,
+    features: EnergyAppModelFeatureEnum[],
+    limitations: EnergyAppModelLimitationEnum[],
+    at: string,
+    errors: string[],
+    warnings: string[],
+): void {
+    if (limitations.includes(EnergyAppModelLimitationEnum.FeatureRequiresAccessory)) {
         warnings.push(
-            `${at}: ${EnergyAppModelLimitationEnum.FeatureRequiresAccessory} is declared without featureNotes — ` +
-                'say which feature needs which accessory.',
+            `${at}: limitation ${EnergyAppModelLimitationEnum.FeatureRequiresAccessory} is deprecated — list the affected ` +
+                'features in featuresRequiringAccessory instead.',
         );
     }
-    validateSystemType(model, features, categories, at, errors, warnings);
+
+    const accessory = validateValueList(
+        model.featuresRequiringAccessory, 'featuresRequiringAccessory', EnergyAppModelFeatureEnum, at, errors, warnings,
+    );
+    const unsupported = Array.isArray(model.unsupportedFeatures) ? model.unsupportedFeatures : [];
+    const notes = model.featureNotes !== null && typeof model.featureNotes === 'object' ? model.featureNotes : {};
+    for (const feature of accessory) {
+        if (unsupported.includes(feature)) {
+            errors.push(`${at}: ${feature} is listed in both featuresRequiringAccessory and unsupportedFeatures.`);
+        } else if (!features.includes(feature)) {
+            errors.push(`${at}: featuresRequiringAccessory lists ${feature}, which is not in features — declare the feature too.`);
+        }
+        if (!Array.isArray(notes[feature]) || notes[feature]!.length === 0) {
+            warnings.push(`${at}: ${feature} requires an accessory, but featureNotes does not say which — e.g. "mit WPM-Regler".`);
+        }
+    }
 }
 
 /**

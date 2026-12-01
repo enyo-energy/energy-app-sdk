@@ -7,12 +7,15 @@ import {
 } from '../../../energy-app-package-definition.js';
 import {
     EnergyAppModelFeatureEnum as F,
+    EnergyAppModelFeatureSupportEnum as Support,
     EnergyAppModelLimitationEnum as L,
     EnergyAppModelRequirementEnum as R,
     EnergyAppModelSystemTypeEnum as S,
     EnergyAppModelTemperatureEnum as T,
 } from '../../../energy-app-model-feature.enum.js';
 import {getModelFeaturesForCategory} from '../model-feature-categories.js';
+import {getModelFeatureSupport} from '../feature-support.js';
+import {EnergyAppModelOptimizationLevelEnum as O, getModelOptimizationLevel} from '../optimization-level.js';
 import {
     ENERGY_APP_MODEL_SYSTEM_TYPE_LABELS,
     ENERGY_APP_MODEL_TEMPERATURE_LABELS,
@@ -65,7 +68,8 @@ describe('validatePackageCompatibility — comparison data', () => {
         const result = run({
             features: [F.HeatpumpDhwBoost, F.HeatpumpFaultReadout],
             requirements: [R.Gateway],
-            limitations: [L.DelayedReadings, L.FeatureRequiresAccessory],
+            limitations: [L.DelayedReadings],
+            featuresRequiringAccessory: [F.HeatpumpFaultReadout],
             readableTemperatures: [T.Flow, T.Return, T.Room],
             readingIntervalSeconds: 10,
             featureNotes: {[F.HeatpumpDhwBoost]: NOTE('bis 60 °C', 'up to 60 °C'), [F.HeatpumpFaultReadout]: NOTE('mit WPM-Regler', 'with WPM controller')},
@@ -107,9 +111,28 @@ describe('validatePackageCompatibility — comparison data', () => {
         expect(result.warnings.some((w) => w.includes(R.VendorSubscription))).toBe(false);
     });
 
-    it('warns about the accessory limitation without feature notes', () => {
-        const result = run({features: [F.HeatpumpDhwBoost], limitations: [L.FeatureRequiresAccessory]});
-        expect(result.warnings.some((w) => w.includes(`${L.FeatureRequiresAccessory} is declared without featureNotes`))).toBe(true);
+    describe('featuresRequiringAccessory', () => {
+        it('warns about the deprecated model-wide limitation', () => {
+            const result = run({features: [F.HeatpumpDhwBoost], limitations: [L.FeatureRequiresAccessory]});
+            expect(result.warnings.some((w) => w.includes(`limitation ${L.FeatureRequiresAccessory} is deprecated`))).toBe(true);
+        });
+
+        it('warns about a feature without a note naming the accessory', () => {
+            const result = run({features: [F.HeatpumpDhwBoost], featuresRequiringAccessory: [F.HeatpumpDhwBoost]});
+            expect(result.warnings).toEqual([expect.stringContaining(`${F.HeatpumpDhwBoost} requires an accessory, but featureNotes does not say which`)]);
+        });
+
+        it('warns about a feature the model does not declare, rejects one declared unsupported and unknown values', () => {
+            const result = run({
+                features: [F.HeatpumpDhwBoost],
+                unsupportedFeatures: [F.HeatpumpCooling],
+                featuresRequiringAccessory: [F.HeatpumpSgReady, F.HeatpumpCooling, 'nope' as F],
+                featureNotes: {[F.HeatpumpSgReady]: NOTE('x'), [F.HeatpumpCooling]: NOTE('x')},
+            });
+            expect(result.errors.some((e) => e.includes(`featuresRequiringAccessory lists ${F.HeatpumpSgReady}, which is not in features`))).toBe(true);
+            expect(result.errors.some((e) => e.includes(`${F.HeatpumpCooling} is listed in both featuresRequiringAccessory and unsupportedFeatures`))).toBe(true);
+            expect(result.errors.some((e) => e.includes('unknown featuresRequiringAccessory value "nope"'))).toBe(true);
+        });
     });
 
     describe('delayed readings', () => {
@@ -208,6 +231,31 @@ describe('findCompatibleAppOptions — comparison data', () => {
         expect(cloud.featureNotes).toEqual({[F.HeatpumpDhwBoost]: NOTE('bis 60 °C')});
     });
 
+    it('never lists an accessory feature the option does not offer, even from an undeclared feature', () => {
+        const [option] = findCompatibleAppOptions([{
+            packageName: 'p',
+            compatibility: [{vendorName: 'V', models: [{
+                modelName: 'M', features: [F.HeatpumpDhwBoost], featuresRequiringAccessory: [F.HeatpumpSgReady],
+            }]}],
+        }], {vendorName: 'V', modelName: 'M'});
+        expect(option.features).toEqual([F.HeatpumpDhwBoost]);
+        expect(option.featuresRequiringAccessory).toEqual([]);
+    });
+
+    it('drops accessory features the connection option does not support', () => {
+        const options = findCompatibleAppOptions([{
+            packageName: 'p',
+            connectionTypes: [{type: C.ModbusTcp}, {type: C.Cloud, unsupportedFeatures: [F.HeatpumpPowerModulation]}],
+            compatibility: [{vendorName: 'V', models: [{
+                modelName: 'M',
+                features: [F.HeatpumpPowerModulation, F.HeatpumpDhwBoost],
+                featuresRequiringAccessory: [F.HeatpumpPowerModulation],
+            }]}],
+        }], {vendorName: 'V', modelName: 'M'});
+        expect(options.find((o) => o.connectionType === C.ModbusTcp)!.featuresRequiringAccessory).toEqual([F.HeatpumpPowerModulation]);
+        expect(options.find((o) => o.connectionType === C.Cloud)!.featuresRequiringAccessory).toEqual([]);
+    });
+
     it('leaves the fields absent when nothing is declared', () => {
         const [option] = findCompatibleAppOptions([{
             packageName: 'p',
@@ -216,6 +264,41 @@ describe('findCompatibleAppOptions — comparison data', () => {
         expect(option.readingIntervalSeconds).toBeUndefined();
         expect(option.requirementNotes).toBeUndefined();
         expect(option.readableTemperatures).toBeUndefined();
+        expect(option.featuresRequiringAccessory).toEqual([]);
         expect(option.systemType).toBe(S.AllInOne);
+    });
+});
+
+describe('accessory features in the grading helpers', () => {
+    const heatpump = (over: Partial<EnergyAppPackageCompatibilityModel> = {}) => ({
+        modelName: 'M',
+        category: Cat.HeatPump,
+        features: [F.HeatpumpPowerModulation, F.HeatpumpDhwBoost, F.HeatpumpFaultReadout],
+        ...over,
+    });
+
+    it('answers requires-accessory only for a declared feature', () => {
+        const model = heatpump({featuresRequiringAccessory: [F.HeatpumpPowerModulation, F.HeatpumpSgReady]});
+        expect(getModelFeatureSupport(model, F.HeatpumpPowerModulation)).toBe(Support.RequiresAccessory);
+        expect(getModelFeatureSupport(model, F.HeatpumpDhwBoost)).toBe(Support.Supported);
+        expect(getModelFeatureSupport(model, F.HeatpumpSgReady)).toBe(Support.Unknown);
+    });
+
+    it('grades partial when a feature needed for full requires an accessory', () => {
+        expect(getModelOptimizationLevel(heatpump())).toBe(O.Full);
+        expect(getModelOptimizationLevel(heatpump({featuresRequiringAccessory: [F.HeatpumpPowerModulation, F.HeatpumpDhwBoost]}))).toBe(O.Partial);
+        expect(getModelOptimizationLevel(heatpump({featuresRequiringAccessory: [F.HeatpumpDhwBoost]}))).toBe(O.Partial);
+    });
+
+    it('keeps full when only a feature outside the full groups requires an accessory', () => {
+        expect(getModelOptimizationLevel(heatpump({featuresRequiringAccessory: [F.HeatpumpFaultReadout]}))).toBe(O.Full);
+    });
+
+    it('passes the partial grade through findCompatibleAppOptions', () => {
+        const [option] = findCompatibleAppOptions([{
+            packageName: 'p',
+            compatibility: [{vendorName: 'V', models: [heatpump({featuresRequiringAccessory: [F.HeatpumpDhwBoost]})]}],
+        }], {vendorName: 'V', modelName: 'M'});
+        expect(option.optimizationLevel).toBe(O.Partial);
     });
 });

@@ -133,6 +133,13 @@ export interface CompatibleAppOption<T extends CompatibleAppSource = CompatibleA
     /** The model's short note per feature; absent when not declared or without a model. */
     featureNotes?: EnergyAppModelFeatureNotes;
     /**
+     * The working {@link features} that need an extra accessory: the model's
+     * `featuresRequiringAccessory` limited to this option's {@link features},
+     * so never a feature the option does not offer. Empty when none is
+     * declared or without a model.
+     */
+    featuresRequiringAccessory: EnergyAppModelFeatureEnum[];
+    /**
      * The short note per requirement: the model's, overridden per requirement
      * by the connection option's; absent when neither declares one.
      */
@@ -274,21 +281,24 @@ function toOptions<T extends CompatibleAppSource>(
  *
  * @param model - The matched model, if any.
  * @param option - The connection option, if any.
- * @returns The working features, unsupported features, requirements and
- *   limitations, the reading interval (the option's, else the model's) and the
+ * @returns The working features (and those of them needing an accessory),
+ *   unsupported features, requirements and limitations, the reading interval (the option's, else the model's) and the
  *   requirement notes (the option's overriding the model's per requirement).
  */
 function mergeConnection(
     model: EnergyAppPackageCompatibilityModel | undefined,
     option: EnergyAppPackageConnectionOption | undefined,
 ): Pick<CompatibleAppOption,
-    'features' | 'unsupportedFeatures' | 'requirements' | 'limitations' | 'readingIntervalSeconds' | 'requirementNotes'> {
+    'features' | 'unsupportedFeatures' | 'requirements' | 'limitations' | 'readingIntervalSeconds' | 'requirementNotes'
+    | 'featuresRequiringAccessory'> {
     const blocked = new Set(option?.unsupportedFeatures ?? []);
+    const features = (model?.features ?? []).filter((feature) => !blocked.has(feature));
     const requirementNotes = model?.requirementNotes !== undefined || option?.requirementNotes !== undefined
         ? {...model?.requirementNotes, ...option?.requirementNotes}
         : undefined;
     return {
-        features: (model?.features ?? []).filter((feature) => !blocked.has(feature)),
+        features,
+        featuresRequiringAccessory: (model?.featuresRequiringAccessory ?? []).filter((feature) => features.includes(feature)),
         unsupportedFeatures: unique([...(model?.unsupportedFeatures ?? []), ...blocked]),
         requirements: unique([...(model?.requirements ?? []), ...(option?.requirements ?? [])]),
         limitations: unique([...(model?.limitations ?? []), ...(option?.limitations ?? [])]),
