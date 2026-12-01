@@ -52,6 +52,7 @@ import {EnergyAppSavings} from "./packages/energy-app-savings.js";
 import {EnergyAppDeviceTest} from "./packages/energy-app-device-test.js";
 import {EnergyAppEpexSpotPrice} from "./packages/energy-app-epex-spot-price.js";
 import {EnergyAppGridFee} from "./packages/energy-app-grid-fee.js";
+import {EnergyAppGridBottleneck} from "./packages/energy-app-grid-bottleneck.js";
 import {EnergyAppCommandLog} from "./packages/energy-app-command-log.js";
 import {EnergyAppCascade} from "./packages/energy-app-cascade.js";
 import {EnergyAppWebhook} from "./packages/energy-app-webhook.js";
@@ -661,6 +662,23 @@ export class EnergyApp implements EnyoEnergyAppSdk {
      */
     public useGridFee(): EnergyAppGridFee {
         return this.energyAppSdk.useGridFee();
+    }
+
+    /**
+     * Gets the Grid Bottleneck API for reading the grid bottlenecks the grid
+     * operator reported for the site's region — current ones and the forecast.
+     *
+     * enyo core announces, updates and disables them with the
+     * `GridOperatorGridBottleneckV1` data bus message; this API returns the
+     * ones still in force, so an energy manager can plan ahead (e.g. charge the
+     * battery before a bottleneck) without replaying every message. A soft
+     * signal: act on it only while `GridOptimizedBehavior` is enabled.
+     * @returns The Grid Bottleneck API instance
+     * @throws {EnergyAppPermissionNotGrantedError} If the `GridBottlenecks`
+     *         permission is not granted.
+     */
+    public useGridBottlenecks(): EnergyAppGridBottleneck {
+        return this.energyAppSdk.useGridBottlenecks();
     }
 
     /**

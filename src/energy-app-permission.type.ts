@@ -68,6 +68,8 @@ export enum EnergyAppPermissionTypeEnum {
     FirmwareRegistry = 'FirmwareRegistry',
     GridFeeRegister = 'GridFeeRegister',
     GridFeeUse = 'GridFeeUse',
+    /** Read the grid bottlenecks enyo core announced for the site's region (`useGridBottlenecks()`). */
+    GridBottlenecks = 'GridBottlenecks',
     CommandLog = 'CommandLog',
     Calibration = 'Calibration',
     VehicleIntegration = 'VehicleIntegration',

@@ -18,12 +18,16 @@ import type {
     EnergyAppPackageCompatibilityVendor,
     EnergyAppPackageConnectionOption,
     EnergyAppPackageDefinition,
+    EnergyAppModelFeatureNotes,
+    EnergyAppModelRequirementNotes,
 } from '../../energy-app-package-definition.js';
 import type {
     EnergyAppModelFeatureEnum,
     EnergyAppModelGridOperatorControlInterfaceEnum,
     EnergyAppModelLimitationEnum,
     EnergyAppModelRequirementEnum,
+    EnergyAppModelSystemTypeEnum,
+    EnergyAppModelTemperatureEnum,
     EnergyAppModelVerificationEnum,
 } from '../../energy-app-model-feature.enum.js';
 import type {EnyoOnboardingTranslatedContent} from '../../types/enyo-onboarding.js';
@@ -119,6 +123,22 @@ export interface CompatibleAppOption<T extends CompatibleAppSource = CompatibleA
     gridOperatorControl: EnergyAppGridOperatorControlSummaryEnum;
     /** Whether the package is the vendor's `defaultEnergyApp`. */
     defaultEnergyApp: boolean;
+    /** The temperatures the app reads from the model; absent when not declared or without a model. */
+    readableTemperatures?: EnergyAppModelTemperatureEnum[];
+    /**
+     * How often fresh values arrive, in seconds: the connection option's
+     * `readingIntervalSeconds`, else the model's; absent when neither declares one.
+     */
+    readingIntervalSeconds?: number;
+    /** The model's short note per feature; absent when not declared or without a model. */
+    featureNotes?: EnergyAppModelFeatureNotes;
+    /**
+     * The short note per requirement: the model's, overridden per requirement
+     * by the connection option's; absent when neither declares one.
+     */
+    requirementNotes?: EnergyAppModelRequirementNotes;
+    /** The model's PV / storage system type; absent when not declared or without a model. */
+    systemType?: EnergyAppModelSystemTypeEnum;
 }
 
 /**
@@ -133,7 +153,8 @@ export interface CompatibleAppOption<T extends CompatibleAppSource = CompatibleA
  * Each match yields one option per effective connection option (see
  * `getEffectiveConnectionTypes()`), or one option without a connection type
  * when none is declared. A connection option's `requirements`, `limitations`
- * and `unsupportedFeatures` are merged into the model's.
+ * and `unsupportedFeatures` are merged into the model's; its
+ * `readingIntervalSeconds` and `requirementNotes` override the model's.
  *
  * Order:
  * 1. compatible before not compatible;
@@ -231,6 +252,9 @@ function toOptions<T extends CompatibleAppSource>(
             : undefined,
         gridOperatorControl: getGridOperatorControlSummary(model),
         defaultEnergyApp: vendor.defaultEnergyApp === true,
+        readableTemperatures: model?.readableTemperatures !== undefined ? [...model.readableTemperatures] : undefined,
+        featureNotes: model?.featureNotes,
+        systemType: model?.systemType,
     };
     const connectionOptions = getEffectiveConnectionTypes(definition, vendor, model);
     if (connectionOptions.length === 0) {
@@ -250,18 +274,26 @@ function toOptions<T extends CompatibleAppSource>(
  *
  * @param model - The matched model, if any.
  * @param option - The connection option, if any.
- * @returns The working features, unsupported features, requirements and limitations.
+ * @returns The working features, unsupported features, requirements and
+ *   limitations, the reading interval (the option's, else the model's) and the
+ *   requirement notes (the option's overriding the model's per requirement).
  */
 function mergeConnection(
     model: EnergyAppPackageCompatibilityModel | undefined,
     option: EnergyAppPackageConnectionOption | undefined,
-): Pick<CompatibleAppOption, 'features' | 'unsupportedFeatures' | 'requirements' | 'limitations'> {
+): Pick<CompatibleAppOption,
+    'features' | 'unsupportedFeatures' | 'requirements' | 'limitations' | 'readingIntervalSeconds' | 'requirementNotes'> {
     const blocked = new Set(option?.unsupportedFeatures ?? []);
+    const requirementNotes = model?.requirementNotes !== undefined || option?.requirementNotes !== undefined
+        ? {...model?.requirementNotes, ...option?.requirementNotes}
+        : undefined;
     return {
         features: (model?.features ?? []).filter((feature) => !blocked.has(feature)),
         unsupportedFeatures: unique([...(model?.unsupportedFeatures ?? []), ...blocked]),
         requirements: unique([...(model?.requirements ?? []), ...(option?.requirements ?? [])]),
         limitations: unique([...(model?.limitations ?? []), ...(option?.limitations ?? [])]),
+        readingIntervalSeconds: option?.readingIntervalSeconds ?? model?.readingIntervalSeconds,
+        requirementNotes,
     };
 }
 

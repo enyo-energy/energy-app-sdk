@@ -25,6 +25,8 @@ import {
     EnergyAppModelGridOperatorControlInterfaceEnum,
     EnergyAppModelLimitationEnum,
     EnergyAppModelRequirementEnum,
+    EnergyAppModelSystemTypeEnum,
+    EnergyAppModelTemperatureEnum,
     EnergyAppModelVerificationEnum,
 } from '../../energy-app-model-feature.enum.js';
 import {
@@ -42,6 +44,7 @@ import type {
     EnergyAppPackageLanguage,
     EnergyAppPackageOptionsDeviceDetection,
 } from '../../energy-app-package-definition.js';
+import type {EnyoOnboardingTranslatedContent} from '../../types/enyo-onboarding.js';
 
 /**
  * Device detection methods and the connection type each one implies: a package
@@ -81,6 +84,20 @@ const FULL_POWER_ONLY_CONFLICTS: readonly EnergyAppModelFeatureEnum[] = [
     EnergyAppModelFeatureEnum.BatteryGridDischarging,
     EnergyAppModelFeatureEnum.BatteryHold,
     EnergyAppModelFeatureEnum.BatteryManualCharge,
+];
+
+/**
+ * Longest `featureNotes` / `requirementNotes` text, in characters, before
+ * `validatePackageCompatibility()` warns. These notes are shown in a table
+ * cell under a feature or requirement; anything longer belongs in
+ * `customerNote`.
+ */
+export const COMPATIBILITY_SHORT_NOTE_MAX_LENGTH = 60;
+
+/** Categories a model's `systemType` describes. */
+const SYSTEM_TYPE_CATEGORIES: readonly EnergyAppPackageCategory[] = [
+    EnergyAppPackageCategory.Inverter,
+    EnergyAppPackageCategory.BatteryStorage,
 ];
 
 /**
@@ -247,7 +264,9 @@ function validateVendorConnectionTypes(
         }
 
         const effective = getEffectiveConnectionTypes(definition, vendor, model);
-        if (effective.length === 0 || model?.status === EnergyAppPackageCompatibilityStatus.NotCompatible) return;
+        if (model?.status === EnergyAppPackageCompatibilityStatus.NotCompatible) return;
+        checkDelayedReadingsInterval(model, effective, at, warnings);
+        if (effective.length === 0) return;
         const modelNeedsAccount = Array.isArray(model?.requirements) &&
             model.requirements.includes(EnergyAppModelRequirementEnum.VendorCloudAccount);
         const cloudOptions = effective.filter((option) => option.type === EnergyAppPackageConnectionTypeEnum.Cloud);
@@ -265,6 +284,41 @@ function validateVendorConnectionTypes(
             );
         }
     });
+}
+
+/**
+ * Warns when a model is declared with delayed readings — on the model or on
+ * one of its effective connection options — but no reading interval says how
+ * delayed. The option's `readingIntervalSeconds` counts, else the model's.
+ *
+ * @param model - The model entry.
+ * @param effective - The model's effective connection options.
+ * @param at - Human-readable location of the model, used in messages.
+ * @param warnings - Collector for advisory problems.
+ */
+function checkDelayedReadingsInterval(
+    model: EnergyAppPackageCompatibilityModel | undefined,
+    effective: readonly EnergyAppPackageConnectionOption[],
+    at: string,
+    warnings: string[],
+): void {
+    if (!model || typeof model !== 'object') return;
+    const delayed = (limitations: readonly string[] | undefined) =>
+        Array.isArray(limitations) && limitations.includes(EnergyAppModelLimitationEnum.DelayedReadings);
+    const modelDelayed = delayed(model.limitations);
+    const options = effective.length > 0 ? effective : [undefined];
+    const missing = options.filter((option) =>
+        (modelDelayed || delayed(option?.limitations)) &&
+        option?.readingIntervalSeconds === undefined && model.readingIntervalSeconds === undefined,
+    );
+    if (missing.length === 0) return;
+    const where = missing.some((option) => option !== undefined)
+        ? ` (connection ${missing.map((option) => option?.type).join(', ')})`
+        : '';
+    warnings.push(
+        `${at}: ${EnergyAppModelLimitationEnum.DelayedReadings} is declared${where} without readingIntervalSeconds — ` +
+            'say how often fresh values arrive.',
+    );
 }
 
 /**
@@ -353,6 +407,11 @@ function validateConnectionOptionList(
         checkKnownValues(option.requirements, EnergyAppModelRequirementEnum, `${optionAt}.requirements`, 'requirement', errors);
         checkKnownValues(option.limitations, EnergyAppModelLimitationEnum, `${optionAt}.limitations`, 'limitation', errors);
         checkKnownValues(option.unsupportedFeatures, EnergyAppModelFeatureEnum, `${optionAt}.unsupportedFeatures`, 'feature', errors);
+        validateReadingInterval(option.readingIntervalSeconds, optionAt, errors);
+        // An option's note may also qualify one of the model's requirements, which is not known here.
+        validateNoteMap(
+            option.requirementNotes, 'requirementNotes', EnergyAppModelRequirementEnum, undefined, 'requirements', optionAt, errors, warnings,
+        );
         if (options.some((o) => o.type === option.type)) {
             warnings.push(`${at} lists ${option.type} twice.`);
             return;
@@ -429,9 +488,27 @@ function canonicalOptions(list: readonly EnergyAppPackageConnectionOption[]): st
                 requirements: sorted(option.requirements),
                 limitations: sorted(option.limitations),
                 unsupportedFeatures: sorted(option.unsupportedFeatures),
+                readingIntervalSeconds: option.readingIntervalSeconds ?? null,
+                requirementNotes: canonicalNoteMap(option.requirementNotes),
             }))
             .sort((x, y) => String(x.type).localeCompare(String(y.type))),
     );
+}
+
+/**
+ * A comparable form of a note map, independent of key and language order.
+ *
+ * @param notes - The note map, possibly `undefined`.
+ * @returns The entries sorted by key, each with its texts sorted by language.
+ */
+function canonicalNoteMap(notes: Partial<Record<string, EnyoOnboardingTranslatedContent[]>> | undefined): unknown {
+    if (!notes || typeof notes !== 'object') return null;
+    return Object.keys(notes).sort().map((key) => {
+        const texts = notes[key];
+        return [key, Array.isArray(texts)
+            ? [...texts].map((t) => [t?.language, t?.value]).sort((x, y) => String(x[0]).localeCompare(String(y[0])))
+            : texts];
+    });
 }
 
 /**
@@ -564,6 +641,15 @@ function validateModels(
  * entries and a duplicate language are errors, a missing German or English
  * text a warning).
  *
+ * Comparison data: `readableTemperatures` (unknown value an error, duplicate a
+ * warning), `readingIntervalSeconds` (not a positive number an error),
+ * `featureNotes` / `requirementNotes` (see `validateNoteMap`; a note for a
+ * feature or requirement the model does not declare is a warning),
+ * `FeatureRequiresAccessory` without any `featureNotes` (warning) and
+ * `systemType` (see `validateSystemType`). A `DelayedReadings` limitation
+ * without a reading interval is checked per connection option, in
+ * `checkDelayedReadingsInterval`.
+ *
  * @param model - The model whose declarations are checked.
  * @param status - The model's effective status: its own, else its vendor's.
  * @param at - Human-readable location of the model, used in messages.
@@ -580,7 +666,9 @@ function validateModelCapabilities(
     warnings: string[],
 ): void {
     const features = validateValueList(model.features, 'features', EnergyAppModelFeatureEnum, at, errors, warnings);
-    validateValueList(model.requirements, 'requirements', EnergyAppModelRequirementEnum, at, errors, warnings);
+    const requirements = validateValueList(
+        model.requirements, 'requirements', EnergyAppModelRequirementEnum, at, errors, warnings,
+    );
     const limitations = validateValueList(
         model.limitations, 'limitations', EnergyAppModelLimitationEnum, at, errors, warnings,
     );
@@ -634,7 +722,128 @@ function validateModelCapabilities(
         !(Object.values(EnergyAppModelVerificationEnum) as string[]).includes(model.verification)) {
         errors.push(`${at}: unknown verification value ${JSON.stringify(model.verification)}.`);
     }
-    validateCustomerNote(model.customerNote, at, errors, warnings);
+    validateTranslatedNote(model.customerNote, 'customerNote', at, errors, warnings);
+
+    validateValueList(model.readableTemperatures, 'readableTemperatures', EnergyAppModelTemperatureEnum, at, errors, warnings);
+    validateReadingInterval(model.readingIntervalSeconds, at, errors);
+    validateNoteMap(model.featureNotes, 'featureNotes', EnergyAppModelFeatureEnum, features, 'features', at, errors, warnings);
+    validateNoteMap(
+        model.requirementNotes, 'requirementNotes', EnergyAppModelRequirementEnum, requirements, 'requirements', at, errors, warnings,
+    );
+    if (limitations.includes(EnergyAppModelLimitationEnum.FeatureRequiresAccessory) &&
+        (model.featureNotes === null || typeof model.featureNotes !== 'object' || Object.keys(model.featureNotes).length === 0)) {
+        warnings.push(
+            `${at}: ${EnergyAppModelLimitationEnum.FeatureRequiresAccessory} is declared without featureNotes — ` +
+                'say which feature needs which accessory.',
+        );
+    }
+    validateSystemType(model, features, categories, at, errors, warnings);
+}
+
+/**
+ * Validates a model's `systemType`: a known value (error otherwise), on an
+ * inverter or battery model (warning otherwise), and `pv-inverter` without
+ * battery features (warning otherwise).
+ *
+ * @param model - The model whose declaration is checked.
+ * @param features - The model's known, de-duplicated features.
+ * @param categories - The model's category, else the package's categories.
+ * @param at - Human-readable location of the model, used in messages.
+ * @param errors - Collector for blocking problems.
+ * @param warnings - Collector for advisory problems.
+ */
+function validateSystemType(
+    model: EnergyAppPackageCompatibilityModel,
+    features: EnergyAppModelFeatureEnum[],
+    categories: EnergyAppPackageCategory[],
+    at: string,
+    errors: string[],
+    warnings: string[],
+): void {
+    if (model.systemType === undefined) return;
+    if (!(Object.values(EnergyAppModelSystemTypeEnum) as string[]).includes(model.systemType)) {
+        errors.push(`${at}: unknown systemType value ${JSON.stringify(model.systemType)}.`);
+        return;
+    }
+    if (categories.length > 0 && !categories.includes(EnergyAppPackageCategory.Other) &&
+        !categories.some((category) => SYSTEM_TYPE_CATEGORIES.includes(category))) {
+        warnings.push(`${at}: systemType does not fit category ${categories.join(' / ')} — it describes inverters and batteries.`);
+    }
+    if (model.systemType === EnergyAppModelSystemTypeEnum.PvInverter) {
+        const battery = features.filter((feature) =>
+            ENERGY_APP_MODEL_FEATURE_CATEGORIES[feature].includes(EnergyAppPackageCategory.BatteryStorage) &&
+            !ENERGY_APP_MODEL_FEATURE_CATEGORIES[feature].includes(EnergyAppPackageCategory.Meter) &&
+            !GRID_OPERATOR_LIMIT_FEATURES.includes(feature));
+        if (battery.length > 0) {
+            warnings.push(`${at}: systemType ${model.systemType} (no battery), but battery features are declared: ${battery.join(', ')}.`);
+        }
+    }
+}
+
+/**
+ * Validates an optional reading interval: a positive, finite number of seconds.
+ *
+ * @param seconds - The declared interval, possibly `undefined`.
+ * @param at - Human-readable location of the model or option, used in messages.
+ * @param errors - Collector for blocking problems.
+ */
+function validateReadingInterval(seconds: number | undefined, at: string, errors: string[]): void {
+    if (seconds === undefined) return;
+    if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
+        errors.push(`${at}: readingIntervalSeconds must be a positive number of seconds, got ${JSON.stringify(seconds)}.`);
+    }
+}
+
+/**
+ * Validates a map of short notes keyed by enum value (`featureNotes`,
+ * `requirementNotes`): an object whose keys are known values (error
+ * otherwise) and, when `declared` is given, in that list (warning otherwise), each note
+ * a well-formed translated text (see {@link validateTranslatedNote}) of at most
+ * {@link COMPATIBILITY_SHORT_NOTE_MAX_LENGTH} characters (warning otherwise).
+ *
+ * @param notes - The declared map, possibly `undefined`.
+ * @param field - The field name, used in messages.
+ * @param allowed - The enum the keys must come from.
+ * @param declared - The values the same level declares, e.g. the model's
+ *   features; `undefined` skips the "not declared" warning.
+ * @param declaredField - The field holding `declared`, used in messages.
+ * @param at - Human-readable location of the model or option, used in messages.
+ * @param errors - Collector for blocking problems.
+ * @param warnings - Collector for advisory problems.
+ */
+function validateNoteMap(
+    notes: Partial<Record<string, EnyoOnboardingTranslatedContent[]>> | undefined,
+    field: string,
+    allowed: Record<string, string>,
+    declared: readonly string[] | undefined,
+    declaredField: string,
+    at: string,
+    errors: string[],
+    warnings: string[],
+): void {
+    if (notes === undefined) return;
+    if (notes === null || typeof notes !== 'object' || Array.isArray(notes)) {
+        errors.push(`${at}: ${field} must be an object keyed by ${declaredField} value.`);
+        return;
+    }
+    const known = new Set<string>(Object.values(allowed));
+    for (const [key, note] of Object.entries(notes)) {
+        if (!known.has(key)) {
+            errors.push(`${at}: ${field} has an unknown key ${JSON.stringify(key)}.`);
+            continue;
+        }
+        if (declared !== undefined && !declared.includes(key)) {
+            warnings.push(`${at}: ${field} has a note for ${key}, which is not in ${declaredField}.`);
+        }
+        validateTranslatedNote(note, `${field}.${key}`, at, errors, warnings);
+        if (Array.isArray(note) && note.some((entry) =>
+            typeof entry?.value === 'string' && entry.value.trim().length > COMPATIBILITY_SHORT_NOTE_MAX_LENGTH)) {
+            warnings.push(
+                `${at}: ${field}.${key} is longer than ${COMPATIBILITY_SHORT_NOTE_MAX_LENGTH} characters — keep it to a few words, ` +
+                    'or use customerNote.',
+            );
+        }
+    }
 }
 
 /**
@@ -676,42 +885,45 @@ function validateUnsupportedFeatures(
 const CUSTOMER_NOTE_LANGUAGES: readonly EnergyAppPackageLanguage[] = ['de', 'en'];
 
 /**
- * Validates a model's `customerNote`: an array of `{language, value}` entries
- * with a known language, a non-empty text and each language once.
+ * Validates a translated note (`customerNote`, or one entry of `featureNotes` /
+ * `requirementNotes`): an array of `{language, value}` entries with a known
+ * language, a non-empty text and each language once.
  *
  * @param note - The declared note, possibly `undefined`.
- * @param at - Human-readable location of the model, used in messages.
+ * @param field - The field name, used in messages.
+ * @param at - Human-readable location of the model or option, used in messages.
  * @param errors - Collector for blocking problems.
  * @param warnings - Collector for advisory problems.
  */
-function validateCustomerNote(
-    note: EnergyAppPackageCompatibilityModel['customerNote'],
+function validateTranslatedNote(
+    note: readonly EnyoOnboardingTranslatedContent[] | undefined,
+    field: string,
     at: string,
     errors: string[],
     warnings: string[],
 ): void {
     if (note === undefined) return;
     if (!Array.isArray(note)) {
-        errors.push(`${at}: customerNote must be an array of {language, value} entries.`);
+        errors.push(`${at}: ${field} must be an array of {language, value} entries.`);
         return;
     }
     const seen = new Set<string>();
     for (const entry of note) {
         if (!CUSTOMER_NOTE_LANGUAGES.includes(entry?.language)) {
-            errors.push(`${at}: customerNote has an unknown language ${JSON.stringify(entry?.language)}.`);
+            errors.push(`${at}: ${field} has an unknown language ${JSON.stringify(entry?.language)}.`);
             continue;
         }
         if (typeof entry.value !== 'string' || entry.value.trim() === '') {
-            errors.push(`${at}: customerNote (${entry.language}) must be a non-empty string.`);
+            errors.push(`${at}: ${field} (${entry.language}) must be a non-empty string.`);
         }
         if (seen.has(entry.language)) {
-            errors.push(`${at}: customerNote lists language ${entry.language} twice.`);
+            errors.push(`${at}: ${field} lists language ${entry.language} twice.`);
         }
         seen.add(entry.language);
     }
     const missing = CUSTOMER_NOTE_LANGUAGES.filter((language) => !seen.has(language));
     if (missing.length > 0 && seen.size > 0) {
-        warnings.push(`${at}: customerNote has no ${missing.join(' / ')} text.`);
+        warnings.push(`${at}: ${field} has no ${missing.join(' / ')} text.`);
     }
 }
 

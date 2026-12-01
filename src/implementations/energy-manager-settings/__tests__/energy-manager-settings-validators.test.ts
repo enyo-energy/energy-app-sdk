@@ -718,6 +718,31 @@ describe('validateEnergyManagerSettingsState — grid-optimised EV charging', ()
     });
 });
 
+describe('validateEnergyManagerSettingsState — grid-optimised behaviour', () => {
+    it('accepts true and false without warnings, with every device control off', () => {
+        for (const value of [true, false]) {
+            const {ok, warnings} = validateEnergyManagerSettingsState(state({gridOptimizedBehavior: value}));
+            expect(ok, String(value)).toBe(true);
+            expect(warnings, String(value)).toEqual([]);
+        }
+    });
+
+    it('rejects a non-boolean value', () => {
+        const {ok, errors} = validateEnergyManagerSettingsState(state({
+            gridOptimizedBehavior: 'yes' as unknown as boolean,
+        }));
+        expect(ok).toBe(false);
+        expect(errors.some((e) => e.includes('`gridOptimizedBehavior` must be a boolean'))).toBe(true);
+    });
+
+    it('is not gated by any other setting', () => {
+        expect(getEnergyManagerSettingDependency(EnergyManagerSettingEnum.GridOptimizedBehavior)).toBeNull();
+        expect(ENERGY_MANAGER_SETTING_VALUE_KEYS[EnergyManagerSettingEnum.GridOptimizedBehavior])
+            .toEqual(['gridOptimizedBehavior']);
+        expect(isEnergyManagerSettingActive(EnergyManagerSettingEnum.GridOptimizedBehavior, {})).toBe(true);
+    });
+});
+
 describe('validateEnergyManagerSettingsState — heat pump eco mode in expensive times', () => {
     it('accepts true and false under heat pump control without warnings', () => {
         for (const value of [true, false]) {

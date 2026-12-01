@@ -5,6 +5,8 @@ import {
     EnergyAppModelGridOperatorControlInterfaceEnum,
     EnergyAppModelLimitationEnum,
     EnergyAppModelRequirementEnum,
+    EnergyAppModelSystemTypeEnum,
+    EnergyAppModelTemperatureEnum,
     EnergyAppModelVerificationEnum
 } from "./energy-app-model-feature.enum.js";
 import type {EnyoFileTranslation} from "./types/enyo-file.js";
@@ -182,7 +184,58 @@ export interface EnergyAppPackageConnectionOption {
      * option's features and listed as unsupported.
      */
     unsupportedFeatures?: EnergyAppModelFeatureEnum[];
+    /**
+     * How often the app gets fresh values over this connection, in seconds —
+     * the typical interval, not a guarantee. Overrides the model's
+     * {@link EnergyAppPackageCompatibilityModel.readingIntervalSeconds} (a vendor
+     * cloud is usually slower than Modbus TCP). Omit while unknown or when the
+     * model's value holds.
+     */
+    readingIntervalSeconds?: number;
+    /**
+     * A short customer-facing detail per requirement of this option — which
+     * gateway, what the subscription costs. Overrides the model's
+     * {@link EnergyAppPackageCompatibilityModel.requirementNotes} per
+     * requirement. See there for the format.
+     */
+    requirementNotes?: EnergyAppModelRequirementNotes;
 }
+
+/**
+ * A short customer-facing qualifier per declared model feature — a range, a
+ * condition or how it works (e.g. "bis 60 °C", "mit WPM-Regler", "über
+ * angebotenes Leistungslimit"). One entry per language, like
+ * {@link EnergyAppPackageCompatibilityModel.customerNote}.
+ *
+ * @example
+ * ```typescript
+ * featureNotes: {
+ *     [EnergyAppModelFeatureEnum.HeatpumpDhwBoost]: [
+ *         {language: 'de', value: 'bis 60 °C'},
+ *         {language: 'en', value: 'up to 60 °C'},
+ *     ],
+ * }
+ * ```
+ */
+export type EnergyAppModelFeatureNotes = Partial<Record<EnergyAppModelFeatureEnum, EnyoOnboardingTranslatedContent[]>>;
+
+/**
+ * A short customer-facing detail per declared requirement — which gateway
+ * (e.g. "Internet-Gateway VR 920 oder VR 921"), what the subscription costs
+ * (e.g. "Cloud-Funktionen im ersten Jahr kostenlos"). One entry per language,
+ * like {@link EnergyAppPackageCompatibilityModel.customerNote}.
+ *
+ * @example
+ * ```typescript
+ * requirementNotes: {
+ *     [EnergyAppModelRequirementEnum.Gateway]: [
+ *         {language: 'de', value: 'ISG web'},
+ *         {language: 'en', value: 'ISG web'},
+ *     ],
+ * }
+ * ```
+ */
+export type EnergyAppModelRequirementNotes = Partial<Record<EnergyAppModelRequirementEnum, EnyoOnboardingTranslatedContent[]>>;
 
 /**
  * Configuration options for restricting internet access in an Energy App package.
@@ -757,6 +810,39 @@ export interface EnergyAppPackageCompatibilityModel {
      * ```
      */
     gridOperatorControlInterfaces?: EnergyAppModelGridOperatorControlInterfaceEnum[];
+    /**
+     * Optional temperatures the app reads from this model (e.g. flow, return,
+     * room). Omit while unknown; an **empty list** means the app reads none.
+     */
+    readableTemperatures?: EnergyAppModelTemperatureEnum[];
+    /**
+     * Optional typical interval, in seconds, at which the app gets fresh values
+     * from this model — not a guarantee. A connection option's own
+     * {@link EnergyAppPackageConnectionOption.readingIntervalSeconds} overrides
+     * it. Omit while unknown; declare it whenever the model or an option has the
+     * `DelayedReadings` limitation.
+     */
+    readingIntervalSeconds?: number;
+    /**
+     * Optional short customer-facing qualifier per declared {@link features
+     * feature} — a range, a condition, how it works. Shown under the feature in
+     * comparisons and the enyo Store, so keep it to a few words. Use
+     * {@link customerNote} for anything longer.
+     */
+    featureNotes?: EnergyAppModelFeatureNotes;
+    /**
+     * Optional short customer-facing detail per declared {@link requirements
+     * requirement} — which gateway, what the subscription costs. A connection
+     * option's {@link EnergyAppPackageConnectionOption.requirementNotes}
+     * override it per requirement.
+     */
+    requirementNotes?: EnergyAppModelRequirementNotes;
+    /**
+     * Optional kind of PV / storage system, for inverters and batteries: PV
+     * inverter without storage, hybrid inverter, all-in-one, AC retrofit or
+     * plug-in battery. Omit while unknown.
+     */
+    systemType?: EnergyAppModelSystemTypeEnum;
 }
 
 /**

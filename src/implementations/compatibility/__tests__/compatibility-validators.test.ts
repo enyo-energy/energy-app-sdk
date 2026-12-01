@@ -129,6 +129,7 @@ describe('validatePackageCompatibility — features, requirements, limitations',
             features: [F.ChargingStartStop, F.ChargingSchedule, F.ChargingPhaseSwitching],
             requirements: [R.InstallerEnablement],
             limitations: [L.PhaseSwitchingBetweenSessionsOnly, L.DelayedReadings],
+            readingIntervalSeconds: 60,
         });
         expect(result).toEqual({ok: true, errors: [], warnings: []});
     });

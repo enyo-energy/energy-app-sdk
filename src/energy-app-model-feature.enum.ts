@@ -66,6 +66,13 @@ export enum EnergyAppModelFeatureEnum {
      * reserve for it.
      */
     BatteryBackupPower = 'battery-backup-power',
+    /**
+     * The battery's state of charge and its charge / discharge power are read
+     * live. Declare it in `unsupportedFeatures` when the app cannot read them,
+     * and add the `DelayedReadings` limitation (plus `readingIntervalSeconds`)
+     * when they only arrive through a slow vendor cloud.
+     */
+    BatteryStateReadout = 'battery-state-readout',
 
     // Inverter / PV
 
@@ -75,6 +82,13 @@ export enum EnergyAppModelFeatureEnum {
     InverterPowerLimitation = 'inverter-power-limitation',
     /** The inverter detects grid outages and reports on grid / off grid status */
     InverterGridOutageDetection = 'inverter-grid-outage-detection',
+    /**
+     * The PV production power is read live. Declare it in `unsupportedFeatures`
+     * when the app cannot read it, and add the `DelayedReadings` limitation
+     * (plus `readingIntervalSeconds`) when it only arrives through a slow vendor
+     * cloud.
+     */
+    PvProductionReadout = 'pv-production-readout',
 
     // Wallbox / Charging
 
@@ -141,6 +155,21 @@ export enum EnergyAppModelFeatureEnum {
     HeatpumpCooling = 'heatpump-cooling',
     /** The heat pump's electrical power consumption can be read out */
     HeatpumpPowerReadout = 'heatpump-power-readout',
+    /**
+     * The heat produced (thermal kWh, for space heating and / or hot water) can
+     * be read out. Together with the electrical energy this gives the COP /
+     * seasonal performance factor.
+     */
+    HeatpumpHeatEnergyReadout = 'heatpump-heat-energy-readout',
+    /** The device's error / fault state can be read out — at least "fault yes / no", ideally the error code */
+    HeatpumpFaultReadout = 'heatpump-fault-readout',
+    /**
+     * The configured heating curve (slope / parallel offset, or the curve points)
+     * can be read out. Reading only; shifting it is {@link HeatpumpHeatingCurveOffset}.
+     */
+    HeatpumpHeatingCurveReadout = 'heatpump-heating-curve-readout',
+    /** The device's own time programs (heating / hot water schedules) can be read **and** written */
+    HeatpumpTimeProgramControl = 'heatpump-time-program-control',
 
     // Heating Rod
 
@@ -302,6 +331,57 @@ export enum EnergyAppModelLimitationEnum {
      * it from a firmware version on — control may stop working after an update
      */
     VendorInterfaceDeprecated = 'vendor-interface-deprecated',
+    /**
+     * A declared feature only works with an extra accessory or controller of the
+     * vendor (e.g. a WPM heat pump manager), not with the device alone. Say in
+     * the model's `featureNotes` which feature needs which accessory
+     * (e.g. "mit WPM-Regler"), so the restriction is shown under that feature.
+     */
+    FeatureRequiresAccessory = 'feature-requires-accessory',
+}
+
+/**
+ * A temperature an Energy App reads from a device model — the answer to
+ * "which temperatures can I see?".
+ *
+ * Declared per model in
+ * {@link EnergyAppPackageCompatibilityModel.readableTemperatures}.
+ */
+export enum EnergyAppModelTemperatureEnum {
+    /** Outdoor temperature */
+    Outdoor = 'outdoor',
+    /** Flow temperature of the heating circuit (Vorlauf) */
+    Flow = 'flow',
+    /** Return temperature of the heating circuit (Rücklauf) */
+    Return = 'return',
+    /** Room temperature */
+    Room = 'room',
+    /** Domestic hot water tank temperature */
+    DomesticHotWater = 'domestic-hot-water',
+    /** Buffer tank temperature */
+    BufferTank = 'buffer-tank',
+}
+
+/**
+ * What kind of PV / storage system a model is — the answer to "hybrid,
+ * all-in-one, without storage or a retrofit battery?".
+ *
+ * Declared per model in {@link EnergyAppPackageCompatibilityModel.systemType}
+ * for inverters and batteries. Comparisons filter by it; the battery features
+ * of an inverter alone cannot tell an all-in-one product from a hybrid
+ * inverter, nor a retrofit battery from any other.
+ */
+export enum EnergyAppModelSystemTypeEnum {
+    /** A PV inverter without a battery */
+    PvInverter = 'pv-inverter',
+    /** An inverter with a battery on its DC side */
+    HybridInverter = 'hybrid-inverter',
+    /** Inverter and battery sold as one product */
+    AllInOne = 'all-in-one',
+    /** A battery with its own inverter, coupled on the AC side, e.g. to retrofit an existing PV system */
+    AcRetrofitBattery = 'ac-retrofit-battery',
+    /** A small battery plugged into a socket (plug-in / balcony storage) */
+    PlugInBattery = 'plug-in-battery',
 }
 
 /**

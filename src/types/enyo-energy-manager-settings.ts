@@ -110,6 +110,16 @@ export enum EnergyManagerSettingEnum {
      * energy in low-load hours (by EPEX spot) to relieve the grid.
      */
     GridOptimizedEvCharging = 'grid-optimized-ev-charging',
+
+    // ── Grid ───────────────────────────────────────────────────────────────
+
+    /**
+     * Whether the energy manager relieves grid bottlenecks the grid operator
+     * announced for the region — reducing EV charging, charging the battery
+     * ahead of a bottleneck, discharging it during one. Not gated: each device
+     * is still only steered while its own control setting allows it.
+     */
+    GridOptimizedBehavior = 'grid-optimized-behavior',
 }
 
 /**
@@ -575,6 +585,37 @@ export interface EnergyManagerSettingValues {
      * Only meaningful while {@link chargerControl} is `true`.
      */
     gridOptimizedEvCharging?: boolean;
+
+    /**
+     * Whether the energy manager reacts to grid bottlenecks — the soft signals
+     * enyo core forwards from the grid operator as
+     * {@link EnyoDataBusGridOperatorGridBottleneckV1} (read them with
+     * `useGridBottlenecks()`). **Off by default** — absent or `false` means off.
+     *
+     * With it on, the energy manager trades some comfort or cost for grid
+     * relief, by the bottleneck's direction:
+     * - **consumption, upcoming:** charge the battery from the grid a little
+     *   more before it starts;
+     * - **consumption, current:** reduce or postpone EV charging and other
+     *   flexible loads, cover the home from the battery, aim for the
+     *   bottleneck's `targetPowerW` where given;
+     * - **production:** keep battery room free before it, charge from PV
+     *   during it instead of feeding in.
+     *
+     * Every reaction stays within the other settings: a device is only steered
+     * while its control setting (`batteryControl`, `chargerControl`, …) is on,
+     * grid charging only while {@link batteryChargeFromGrid} allows it, and a
+     * charge deadline, device protection and a binding §14a limit always come
+     * first.
+     *
+     * Commands issued in reaction carry
+     * {@link EnyoDataBusCommandReasonTypeEnum.GridBottleneck}.
+     *
+     * Not to be confused with {@link gridOptimizedEvCharging}, which places
+     * cost-optimised EV charging by the EPEX spot price and knows nothing about
+     * announced bottlenecks.
+     */
+    gridOptimizedBehavior?: boolean;
 }
 
 /**
@@ -641,7 +682,7 @@ export interface EnergyManagerSettingDependency {
 /**
  * Which settings are gated by which, as data.
  *
- * Fourteen of the nineteen settings only mean anything while another one holds a specific
+ * Fourteen of the twenty settings only mean anything while another one holds a specific
  * value. Encoding that here rather than in prose gives the cockpit a single
  * source of truth for greying out dependent controls, and lets
  * `validateEnergyManagerSettingsState()` flag values that can never take effect.
@@ -752,4 +793,5 @@ export const ENERGY_MANAGER_SETTING_VALUE_KEYS: Readonly<
     [EnergyManagerSettingEnum.AirConditioningCoolingMode]: ['airConditioningCoolingMode'],
     [EnergyManagerSettingEnum.ChargerControl]: ['chargerControl'],
     [EnergyManagerSettingEnum.GridOptimizedEvCharging]: ['gridOptimizedEvCharging'],
+    [EnergyManagerSettingEnum.GridOptimizedBehavior]: ['gridOptimizedBehavior'],
 } as const;

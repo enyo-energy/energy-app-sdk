@@ -50,6 +50,7 @@ import {EnergyAppSavings} from "./packages/energy-app-savings.js";
 import {EnergyAppDeviceTest} from "./packages/energy-app-device-test.js";
 import {EnergyAppEpexSpotPrice} from "./packages/energy-app-epex-spot-price.js";
 import {EnergyAppGridFee} from "./packages/energy-app-grid-fee.js";
+import {EnergyAppGridBottleneck} from "./packages/energy-app-grid-bottleneck.js";
 import {EnergyAppCommandLog} from "./packages/energy-app-command-log.js";
 import {EnergyAppCascade} from "./packages/energy-app-cascade.js";
 import {EnergyAppWebhook} from "./packages/energy-app-webhook.js";
@@ -210,6 +211,8 @@ export interface EnyoEnergyAppSdk {
     useEpexSpotPrices: () => EnergyAppEpexSpotPrice;
     /** Get the Grid Fee API for publishing time-dependent network charges and resolving them to a 15-minute series */
     useGridFee: () => EnergyAppGridFee;
+    /** Get the Grid Bottleneck API for reading the current and upcoming grid bottlenecks enyo core announced for the site's region */
+    useGridBottlenecks: () => EnergyAppGridBottleneck;
     /** Get the Command Log API for recording which register, configuration key or message this app wrote to an appliance, and reading those commands back */
     useCommandLog: () => EnergyAppCommandLog;
     /** Get the Cascade API for the meter behind the primary meter: whether it is active, which appliances are behind it, and its own electricity tariff, prices and grid fee */

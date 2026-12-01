@@ -17,6 +17,8 @@ import {
     EnergyAppModelGridOperatorControlInterfaceEnum,
     EnergyAppModelLimitationEnum as L,
     EnergyAppModelRequirementEnum as R,
+    EnergyAppModelSystemTypeEnum,
+    EnergyAppModelTemperatureEnum,
     EnergyAppModelVerificationEnum,
 } from '../../energy-app-model-feature.enum.js';
 import {EnergyAppGridOperatorControlSummaryEnum} from './grid-operator-control.js';
@@ -75,6 +77,9 @@ export const ENERGY_APP_MODEL_FEATURE_LABELS: Readonly<Record<F, EnergyAppCompat
     [F.BatteryBackupPower]: label('Notstrom', 'Backup power',
         'Bei einem Netzausfall versorgt die Batterie das Haus oder ausgewählte Stromkreise weiter.',
         'During a grid outage the battery keeps supplying the house or selected circuits.'),
+    [F.BatteryStateReadout]: label('Ladestand und Leistung sehen', 'State of charge and power',
+        'Ladestand sowie Lade- und Entladeleistung der Batterie werden live ausgelesen.',
+        'The battery\'s state of charge and charge / discharge power are read live.'),
 
     [F.PvFeedInLimitation]: label('Einspeisebegrenzung', 'Feed-in limitation',
         'Die PV-Einspeisung ins Netz kann begrenzt werden.',
@@ -85,6 +90,9 @@ export const ENERGY_APP_MODEL_FEATURE_LABELS: Readonly<Record<F, EnergyAppCompat
     [F.InverterGridOutageDetection]: label('Netzausfallerkennung', 'Grid outage detection',
         'Der Wechselrichter erkennt Netzausfälle und meldet Netz- oder Inselbetrieb.',
         'The inverter detects grid outages and reports on-grid or off-grid operation.'),
+    [F.PvProductionReadout]: label('Solarleistung live', 'Live PV production',
+        'Die aktuelle PV-Erzeugung wird live ausgelesen.',
+        'The current PV production is read live.'),
 
     [F.ChargingStartStop]: label('Laden starten/stoppen', 'Start / stop charging',
         'Der Ladevorgang kann aus der Ferne gestartet und gestoppt werden.',
@@ -162,6 +170,18 @@ export const ENERGY_APP_MODEL_FEATURE_LABELS: Readonly<Record<F, EnergyAppCompat
     [F.HeatpumpPowerReadout]: label('Stromverbrauch auslesen', 'Power readout',
         'Der elektrische Verbrauch der Wärmepumpe kann ausgelesen werden.',
         'The heat pump\'s electrical consumption can be read.'),
+    [F.HeatpumpHeatEnergyReadout]: label('Wärmemenge und COP', 'Heat output and COP',
+        'Die erzeugte Wärmemenge kann ausgelesen werden; zusammen mit dem Stromverbrauch ergibt sie COP und JAZ.',
+        'The heat produced can be read; together with the electrical energy it gives the COP and seasonal performance.'),
+    [F.HeatpumpFaultReadout]: label('Störmeldungen', 'Fault messages',
+        'Störungen der Wärmepumpe werden ausgelesen, idealerweise mit Fehlercode.',
+        'Faults of the heat pump are read, ideally with the error code.'),
+    [F.HeatpumpHeatingCurveReadout]: label('Heizkurve anzeigen', 'Show heating curve',
+        'Die eingestellte Heizkurve kann ausgelesen und angezeigt werden.',
+        'The configured heating curve can be read and shown.'),
+    [F.HeatpumpTimeProgramControl]: label('Zeitprogramme', 'Time programs',
+        'Die Zeitprogramme der Wärmepumpe für Heizung und Warmwasser können gelesen und geändert werden.',
+        'The heat pump\'s time programs for heating and hot water can be read and changed.'),
 
     [F.HeatingRodSwitching]: label('Heizstab schalten', 'Heating rod switching',
         'Der Heizstab kann ein- und ausgeschaltet werden.',
@@ -302,6 +322,50 @@ export const ENERGY_APP_MODEL_LIMITATION_LABELS: Readonly<Record<L, EnergyAppCom
     [L.VendorInterfaceDeprecated]: label('Schnittstelle abgekündigt', 'Interface deprecated',
         'Der Hersteller hat das Ende der Schnittstelle angekündigt; die Steuerung kann nach einem Update wegfallen.',
         'The vendor has announced the end of the interface; control may stop working after an update.'),
+    [L.FeatureRequiresAccessory]: label('Zubehör nötig', 'Accessory required',
+        'Eine Funktion geht nur mit zusätzlichem Zubehör oder Regler des Herstellers, z. B. einem WPM-Regler.',
+        'A feature only works with an extra accessory or controller of the vendor, e.g. a heat pump manager.'),
+};
+
+/** Display texts of every {@link EnergyAppModelTemperatureEnum} member. */
+export const ENERGY_APP_MODEL_TEMPERATURE_LABELS: Readonly<Record<EnergyAppModelTemperatureEnum, EnergyAppCompatibilityLabel>> = {
+    [EnergyAppModelTemperatureEnum.Outdoor]: label('Außen', 'Outdoor',
+        'Die Außentemperatur wird ausgelesen.',
+        'The outdoor temperature is read.'),
+    [EnergyAppModelTemperatureEnum.Flow]: label('Vorlauf', 'Flow',
+        'Die Vorlauftemperatur des Heizkreises wird ausgelesen.',
+        'The flow temperature of the heating circuit is read.'),
+    [EnergyAppModelTemperatureEnum.Return]: label('Rücklauf', 'Return',
+        'Die Rücklauftemperatur des Heizkreises wird ausgelesen.',
+        'The return temperature of the heating circuit is read.'),
+    [EnergyAppModelTemperatureEnum.Room]: label('Raum', 'Room',
+        'Die Raumtemperatur wird ausgelesen.',
+        'The room temperature is read.'),
+    [EnergyAppModelTemperatureEnum.DomesticHotWater]: label('Warmwasser', 'Hot water',
+        'Die Temperatur des Warmwasserspeichers wird ausgelesen.',
+        'The hot water tank temperature is read.'),
+    [EnergyAppModelTemperatureEnum.BufferTank]: label('Pufferspeicher', 'Buffer tank',
+        'Die Temperatur des Pufferspeichers wird ausgelesen.',
+        'The buffer tank temperature is read.'),
+};
+
+/** Display texts of every {@link EnergyAppModelSystemTypeEnum} member. */
+export const ENERGY_APP_MODEL_SYSTEM_TYPE_LABELS: Readonly<Record<EnergyAppModelSystemTypeEnum, EnergyAppCompatibilityLabel>> = {
+    [EnergyAppModelSystemTypeEnum.PvInverter]: label('Ohne Speicher', 'Without storage',
+        'Ein PV-Wechselrichter ohne Batterie.',
+        'A PV inverter without a battery.'),
+    [EnergyAppModelSystemTypeEnum.HybridInverter]: label('Hybrid', 'Hybrid',
+        'Ein Wechselrichter mit Batterie auf seiner Gleichstromseite.',
+        'An inverter with a battery on its DC side.'),
+    [EnergyAppModelSystemTypeEnum.AllInOne]: label('Komplettsystem', 'All-in-one',
+        'Wechselrichter und Batterie als ein Produkt.',
+        'Inverter and battery as one product.'),
+    [EnergyAppModelSystemTypeEnum.AcRetrofitBattery]: label('Nachrüstspeicher', 'AC retrofit battery',
+        'Eine Batterie mit eigenem Wechselrichter, wechselstromseitig gekoppelt, z. B. zum Nachrüsten.',
+        'A battery with its own inverter, coupled on the AC side, e.g. to retrofit a PV system.'),
+    [EnergyAppModelSystemTypeEnum.PlugInBattery]: label('Steckerspeicher', 'Plug-in battery',
+        'Ein kleiner Speicher, der in eine Steckdose gesteckt wird.',
+        'A small battery plugged into a socket.'),
 };
 
 /** Display texts of every {@link EnergyAppPackageConnectionTypeEnum} member. */
