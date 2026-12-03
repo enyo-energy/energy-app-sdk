@@ -7,9 +7,19 @@
  * {@link EnyoCalibratedFeatureEnum}.
  */
 export enum EnyoInverterApplianceAvailableFeaturesEnum {
-    /** The inverter's active power output can be limited. */
+    /**
+     * The inverter's active power output can be limited. Without
+     * {@link FeedInLimitation}, a `SetInverterFeedInLimitV1` caps this
+     * output (production), not the export at the grid connection point.
+     */
     PowerLimitation = 'PowerLimitation',
-    /** Feed-in into the grid can be curtailed independently of production. */
+    /**
+     * Feed-in into the grid can be curtailed independently of production: a
+     * `SetInverterFeedInLimitV1` caps the export at the grid connection
+     * point, so `0` blocks feed-in while PV still covers the house load.
+     * Declare it only when the device measures the grid itself (e.g. through
+     * its own meter); a production cap alone is {@link PowerLimitation}.
+     */
     FeedInLimitation = 'FeedInLimitation',
     /** Per-DC-string values (power, voltage, current) can be read out. */
     DcStringReadout = 'DcStringReadout',
@@ -169,6 +179,15 @@ export interface EnyoInverterApplianceMetadata {
      * it. Whoever controls the inverter — typically the energy manager sending
      * `SetInverterFeedInLimitV1` — is responsible for honoring the flag and for
      * lifting the curtailment once prices turn positive again.
+     *
+     * The price that counts is the one that pays for feed-in: the EPEX spot
+     * price under a fixed feed-in tariff, the feed-in price from
+     * `getPrices(FeedIn)` under a dynamic feed-in tariff (direct marketing).
+     * Commands issued for it carry the reason
+     * `EnyoDataBusCommandReasonTypeEnum.FeedInPriceNegative`. Whether the
+     * limit caps export or only production depends on the declared
+     * {@link EnyoInverterApplianceAvailableFeaturesEnum} features — see
+     * `EnyoDataBusSetInverterFeedInLimitV1`.
      *
      * `undefined` means "not configured" and should be treated as `false`.
      */

@@ -200,13 +200,16 @@ function checkHeatingCurveOffset(
  *
  * Errors: duplicate relay `index`, an unknown `function`, an unknown or empty
  * `supportedStates`, an unknown `activeState` or one outside
- * `supportedStates`.
+ * `supportedStates`; `limitKw` missing or not positive on `power-reduction`,
+ * or set on another function; `zoneIndex` or `supportedStates` on
+ * `power-reduction`.
  *
  * Warnings: a `zoneIndex` naming no declared heating circuit / buffer tank /
  * DHW zone, two relays with the same function on the same zone,
  * `supportedStates` without `Normal` or with duplicates, a `dhw-heating-rod`
  * relay while the installation does not list a heating rod in
- * `additionalDevices`.
+ * `additionalDevices`, two `power-reduction` relays with the same `limitKw`,
+ * `activeWhenOpen` on another function than `power-reduction`.
  *
  * @param relays - The declared SG Ready relays.
  * @param metadata - The heatpump metadata, for zones and additional devices.
@@ -231,6 +234,17 @@ function checkSgReadyRelays(
         if (!SG_READY_FUNCTIONS.has(relay.function)) {
             errors.push(`${prefix}: function "${relay.function}" is not a valid value`);
             continue;
+        }
+
+        if (relay.function === EnyoHeatpumpSgReadyFunctionEnum.PowerReduction) {
+            checkPowerReductionRelay(relay, prefix, targets, errors, warnings);
+            continue;
+        }
+        if (relay.limitKw !== undefined) {
+            errors.push(`${prefix}: limitKw only applies to power-reduction`);
+        }
+        if (relay.activeWhenOpen !== undefined) {
+            warnings.push(`${prefix}: activeWhenOpen only applies to power-reduction`);
         }
 
         const zoneField = relay.function === EnyoHeatpumpSgReadyFunctionEnum.Heating ? 'heatingCircuits'
@@ -275,6 +289,43 @@ function checkSgReadyRelays(
             }
         }
     }
+}
+
+/**
+ * Checks one SG Ready relay with the function `power-reduction` (the §14a
+ * EnWG dimming input), which has a power limit instead of zones and states.
+ *
+ * Errors: `limitKw` missing, not finite or not greater than 0; `zoneIndex` or
+ * `supportedStates` set. Warnings: another `power-reduction` relay with the
+ * same `limitKw`.
+ *
+ * @param relay - The relay, already known to have the `power-reduction` function.
+ * @param prefix - Location prefix for the messages, e.g. `sgReadyRelays[index=3]`.
+ * @param targets - Function/target keys seen so far; receives this relay's key.
+ * @param errors - Receives blocking problems.
+ * @param warnings - Receives advisory problems.
+ */
+function checkPowerReductionRelay(
+    relay: EnyoHeatpumpApplianceSgReadyRelay,
+    prefix: string,
+    targets: Set<string>,
+    errors: string[],
+    warnings: string[],
+): void {
+    if (!isFiniteNumber(relay.limitKw) || relay.limitKw <= 0) {
+        errors.push(`${prefix}: power-reduction needs limitKw, a power in kW greater than 0`);
+    }
+    if (relay.zoneIndex !== undefined) {
+        errors.push(`${prefix}: zoneIndex is not allowed on power-reduction`);
+    }
+    if (relay.supportedStates !== undefined) {
+        errors.push(`${prefix}: supportedStates is not allowed on power-reduction`);
+    }
+    const target = `${relay.function}@${relay.limitKw}`;
+    if (targets.has(target)) {
+        warnings.push(`${prefix}: another power-reduction relay already has limitKw ${relay.limitKw}`);
+    }
+    targets.add(target);
 }
 
 /**

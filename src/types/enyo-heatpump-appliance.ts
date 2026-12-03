@@ -230,6 +230,17 @@ export enum EnyoHeatpumpSgReadyFunctionEnum {
     DhwHeatpump = 'dhw-heatpump',
     /** Space heating of a heating circuit. */
     Heating = 'heating',
+    /**
+     * The §14a EnWG dimming input: while the relay is active, the heat pump
+     * draws at most {@link EnyoHeatpumpApplianceSgReadyRelay.limitKw}.
+     *
+     * Not an SG Ready input — it has one contact and no zone, so a relay with
+     * this function takes no {@link EnyoHeatpumpApplianceSgReadyRelay.zoneIndex}
+     * and no {@link EnyoHeatpumpApplianceSgReadyRelay.supportedStates}. The
+     * heat pump counterpart of the wallbox's
+     * `EnyoChargerContactRelayFunctionEnum.PowerReduction`.
+     */
+    PowerReduction = 'power-reduction',
 }
 
 /**
@@ -264,7 +275,8 @@ export enum EnyoHeatpumpSgReadyStateEnum {
  *         index: 2,
  *         function: EnyoHeatpumpSgReadyFunctionEnum.DhwHeatingRod,
  *         supportedStates: [EnyoHeatpumpSgReadyStateEnum.Normal, EnyoHeatpumpSgReadyStateEnum.Forced]
- *     }
+ *     },
+ *     {index: 3, function: EnyoHeatpumpSgReadyFunctionEnum.PowerReduction, limitKw: 4.2, name: 'EVU'}
  * ]
  * ```
  */
@@ -283,15 +295,29 @@ export interface EnyoHeatpumpApplianceSgReadyRelay {
      * {@link EnyoHeatpumpApplianceBufferTank.index} for
      * {@link EnyoHeatpumpSgReadyFunctionEnum.BufferTank}, the
      * {@link EnyoHeatpumpApplianceDomesticHotWater.index} for the DHW
-     * functions. Omit for the first (or only) zone.
+     * functions. Omit for the first (or only) zone. Not allowed on
+     * {@link EnyoHeatpumpSgReadyFunctionEnum.PowerReduction}.
      */
     zoneIndex?: number;
     /** Optional label for installers and the UI, e.g. the terminal names `'K1/K2'`. */
     name?: string;
     /**
      * The SG Ready states this relay can switch. Omit when all four are wired.
+     * Not allowed on {@link EnyoHeatpumpSgReadyFunctionEnum.PowerReduction}.
      */
     supportedStates?: EnyoHeatpumpSgReadyStateEnum[];
+    /**
+     * For {@link EnyoHeatpumpSgReadyFunctionEnum.PowerReduction}: the power in
+     * kW the heat pump draws at most while the relay is active. Required
+     * there, not allowed on other functions.
+     */
+    limitKw?: number;
+    /**
+     * For {@link EnyoHeatpumpSgReadyFunctionEnum.PowerReduction}: `true` when
+     * the input acts while the contact is **open** (a normally closed input).
+     * Defaults to `false`: closing the contact makes the relay active.
+     */
+    activeWhenOpen?: boolean;
     /** The state the relay is currently in, when known. Must be one of {@link supportedStates}. */
     activeState?: EnyoHeatpumpSgReadyStateEnum;
     /**
@@ -305,6 +331,9 @@ export interface EnyoHeatpumpApplianceSgReadyRelay {
      * when {@link supportedStates} lists it, otherwise `forced`; `Open` is
      * `normal`. Set {@link supportedStates} explicitly on such an entry, e.g.
      * `[normal, recommended]`; one that lists no raising state is not switched.
+     * On a {@link EnyoHeatpumpSgReadyFunctionEnum.PowerReduction} relay the
+     * state is read as active or inactive instead, honouring
+     * {@link activeWhenOpen}.
      *
      * Only the energy app that owns the relay appliance adds, changes and
      * removes such an entry, by saving the heat pump with `useAppliances().save()`. The enyo

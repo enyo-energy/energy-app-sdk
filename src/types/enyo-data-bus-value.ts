@@ -507,6 +507,27 @@ export enum EnyoDataBusCommandReasonTypeEnum {
      */
     PriceSpreadTooSmall = 'price-spread-too-small',
     /**
+     * PV export is held at 0 W because feeding in during this slot would cost
+     * money: the owner set
+     * {@link EnyoInverterApplianceMetadata.blockFeedInOnNegativePrices} and the
+     * price that pays for feed-in is negative.
+     *
+     * Which price that is depends on the feed-in tariff: under a fixed feed-in
+     * tariff the EPEX spot price, under a dynamic feed-in tariff (direct
+     * marketing) the feed-in price from `getPrices(FeedIn)`. Set
+     * {@link EnyoDataBusCommandReason.electricityPricePerKwh} to that price,
+     * signed and in EUR/kWh (`-0.012`, not `-1.2`), so the text can say
+     * "Feed-in paused: the price is -1.2 ct/kWh until 14:00." Send it on the
+     * `SetInverterFeedInLimitV1` that sets the cap; the command that lifts it
+     * again carries the reason that applies then (or none).
+     *
+     * Told apart from {@link ElectricityPriceBelowThreshold}, which says
+     * buying power is cheap — here selling it is the problem — and from
+     * {@link GridOperatorPowerLimitationActive}, which is a binding §14a
+     * limit. Category {@link EnyoDataBusCommandReasonCategoryEnum.EnergyPrice}.
+     */
+    FeedInPriceNegative = 'feed-in-price-negative',
+    /**
      * Power is capped by a limit the owner or installer set for the
      * installation — not by the grid operator.
      *
@@ -4901,6 +4922,24 @@ export interface EnyoDataBusHeatpumpRecommendationStatusV1 extends EnyoDataBusMe
  * Command message to set or reset the inverter's grid feed-in power limit.
  * When a limit is set, the inverter will not feed more than the specified power into the grid.
  * When set to null, the feed-in limit is removed and the inverter returns to default behavior.
+ *
+ * **What the limit is measured against** is told by the inverter's declared
+ * {@link EnyoInverterApplianceAvailableFeaturesEnum} features, not by a
+ * separate field:
+ *
+ * - `FeedInLimitation` — `feedInLimitW` caps the export at the grid
+ *   connection point; the house load is still covered by PV. A sender may
+ *   send `0` to block feed-in.
+ * - only `PowerLimitation` — the device can only cap its own AC output (e.g.
+ *   SunSpec model 123 `WMaxLimPct`), so `feedInLimitW` caps **production**.
+ *   A sender that wants to cap export must follow the meter itself
+ *   (`cap = production − export`) and must never send a flat `0`, which
+ *   would also take the house load off PV.
+ *
+ * An app that handles this command declares the feature that matches what
+ * its device does, and declares
+ * {@link EnyoApplianceAvailableFeaturesEnum.LimitPowerProduction} on the
+ * appliance, since energy managers only steer inverters with that feature.
  */
 export interface EnyoDataBusSetInverterFeedInLimitV1 extends EnyoDataBusMessage {
     type: 'message';

@@ -2512,7 +2512,7 @@ Notes worth respecting:
 - **The series may be shorter than you asked for.** Before the day-ahead auction clears (14:00 CET/CEST), only today exists — check the last entry's `endTimestampIso`.
 - **`retrievedAtIso` tells you how stale the cache is** after the device has been offline.
 - Prices come both as `pricePerMwh` (the exchange's own unit) and `pricePerKwh` (the SDK's convention).
-- Inverter appliances carry a `blockFeedInOnNegativePrices` flag in their metadata (`EnyoInverterApplianceMetadata`). It is configuration, not state: whoever controls the inverter is responsible for curtailing export to 0 W while the price is negative and lifting the curtailment afterwards.
+- Inverter appliances carry a `blockFeedInOnNegativePrices` flag in their metadata (`EnyoInverterApplianceMetadata`). It is configuration, not state: whoever controls the inverter is responsible for curtailing export to 0 W while the price is negative and lifting the curtailment afterwards. The price that counts is the feed-in price: the EPEX spot price under a fixed feed-in tariff, `getPrices(FeedIn)` under a dynamic one (direct marketing). Commands issued for it carry the reason `FeedInPriceNegative` (category `EnergyPrice`) with `electricityPricePerKwh` set to that price, signed.
 
 Requires the `EpexSpotPrices` permission.
 
@@ -4679,12 +4679,18 @@ Validate before publishing with `validateHeatpumpHeatingCurve`, `validateHeatpum
 the heating circuit, buffer tank or DHW zone; omit it for the first one. If only some of the four states (`blocked`,
 `normal`, `recommended`, `forced`) are wired, list them in `supportedStates`. `activeState` reports the current state. This works independently of `connectionType`.
 
+The function `power-reduction` is the §14a EnWG dimming input, not an SG Ready input: while it is active the heat
+pump draws at most `limitKw`. It mirrors the wallbox's `contactRelays` entry of the same name. `limitKw` is required
+there and not allowed on other functions, `zoneIndex` and `supportedStates` are not allowed, and
+`activeWhenOpen: true` marks a normally closed input.
+
 ```typescript
 sgReadyRelays: [
     { index: 0, function: EnyoHeatpumpSgReadyFunctionEnum.Heating, zoneIndex: 0, name: 'K1/K2' },
     { index: 1, function: EnyoHeatpumpSgReadyFunctionEnum.DhwHeatpump, name: 'K3/K4' },
     { index: 2, function: EnyoHeatpumpSgReadyFunctionEnum.DhwHeatingRod,
       supportedStates: [EnyoHeatpumpSgReadyStateEnum.Normal, EnyoHeatpumpSgReadyStateEnum.Forced] },
+    { index: 3, function: EnyoHeatpumpSgReadyFunctionEnum.PowerReduction, limitKw: 4.2, name: 'EVU' },
 ]
 ```
 
@@ -4707,7 +4713,8 @@ Only the app owning the relay appliance adds, changes and removes such an entry,
 `useAppliances().save()`. The platform keeps it when the heat pump's own app saves its relays again.
 
 `validateHeatpumpAdvancedMetadata` checks the relays too. It rejects duplicate indexes, unknown functions or
-states, and an `activeState` that is not in `supportedStates`. It warns about unknown zones, two relays with the
+states, an `activeState` that is not in `supportedStates`, a `power-reduction` relay without a positive `limitKw` or
+with `zoneIndex` / `supportedStates`, and `limitKw` on any other function. It warns about unknown zones, two relays with the
 same function on one zone, a relay without `normal`, and a `dhw-heating-rod` relay when `additionalDevices` has
 no `HeatingRod`.
 
@@ -4821,6 +4828,7 @@ Drives a PV inverter. Controls grid feed-in limits and publishes electrical metr
 
 - **Subscribed commands:** `SetInverterFeedInLimitV1`, `GridOperatorPowerLimitationV1` (broadcast)
 - **Implement:** `handleSetInverterFeedInLimit` (`data.feedInLimitW` may be `null` to clear), `handleGridOperatorPowerLimitation`.
+- **Declare what the limit acts on.** `FeedInLimitation` means `feedInLimitW` caps the export at the grid connection point (`0` blocks feed-in, PV still covers the house). Only `PowerLimitation` means it caps the inverter's own output (e.g. SunSpec `WMaxLimPct`); a sender then follows the meter itself and never sends a flat `0`. Also declare the appliance feature `LimitPowerProduction` — energy managers only steer inverters that have it.
 - **Publish helpers:**
   - `publishInverterValuesUpdate(applianceId, data)` — DC strings, AC voltages, total PV power, operating state.
   - `publishGridStatusUpdate(applianceId, data)` — grid outage detection: reports `EnyoGridStatusEnum.OnGrid` / `OffGrid` (plus optional `sinceIso` and `backupPowerActive`) as a `GridStatusUpdateV1` message. Only for inverters declaring `EnyoInverterApplianceAvailableFeaturesEnum.GridOutageDetection`; publish on every status change and once on startup.
