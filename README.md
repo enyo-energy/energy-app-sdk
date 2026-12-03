@@ -4682,7 +4682,9 @@ the heating circuit, buffer tank or DHW zone; omit it for the first one. If only
 The function `power-reduction` is the §14a EnWG dimming input, not an SG Ready input: while it is active the heat
 pump draws at most `limitKw`. It mirrors the wallbox's `contactRelays` entry of the same name. `limitKw` is required
 there and not allowed on other functions, `zoneIndex` and `supportedStates` are not allowed, and
-`activeWhenOpen: true` marks a normally closed input.
+`activeWhenOpen: true` marks a normally closed input. A heat pump app that switches the input itself reports
+`active: true | false`, not `activeState`. A relay linked to a dry contact omits both, because its state is read
+from the dry contact.
 
 ```typescript
 sgReadyRelays: [
@@ -4713,8 +4715,9 @@ Only the app owning the relay appliance adds, changes and removes such an entry,
 `useAppliances().save()`. The platform keeps it when the heat pump's own app saves its relays again.
 
 `validateHeatpumpAdvancedMetadata` checks the relays too. It rejects duplicate indexes, unknown functions or
-states, an `activeState` that is not in `supportedStates`, a `power-reduction` relay without a positive `limitKw` or
-with `zoneIndex` / `supportedStates`, and `limitKw` on any other function. It warns about unknown zones, two relays with the
+states on the SG Ready functions, an `activeState` that is not in `supportedStates`, a `power-reduction` relay
+without a positive `limitKw` or with `zoneIndex` / `supportedStates` / `activeState`, and `limitKw` or `active` on
+any other function. It warns about unknown zones, two relays with the
 same function on one zone, a relay without `normal`, and a `dhw-heating-rod` relay when `additionalDevices` has
 no `HeatingRod`.
 

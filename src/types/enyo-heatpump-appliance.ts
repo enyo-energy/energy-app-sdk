@@ -318,7 +318,20 @@ export interface EnyoHeatpumpApplianceSgReadyRelay {
      * Defaults to `false`: closing the contact makes the relay active.
      */
     activeWhenOpen?: boolean;
-    /** The state the relay is currently in, when known. Must be one of {@link supportedStates}. */
+    /**
+     * For {@link EnyoHeatpumpSgReadyFunctionEnum.PowerReduction}: whether the
+     * dimming input is currently active, when the heat pump's own app switches
+     * it and knows its state (e.g. over Modbus). Omit with {@link applianceId}:
+     * the state is read from the dry contact. Not allowed on the SG Ready
+     * functions, which report {@link activeState}.
+     */
+    active?: boolean;
+    /**
+     * The state the relay is currently in, when known. Must be one of
+     * {@link supportedStates}. Not allowed on
+     * {@link EnyoHeatpumpSgReadyFunctionEnum.PowerReduction}, which reports
+     * {@link active} instead.
+     */
     activeState?: EnyoHeatpumpSgReadyStateEnum;
     /**
      * Set when the relay belongs to another energy app, e.g. a Shelly on the

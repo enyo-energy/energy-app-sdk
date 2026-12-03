@@ -201,15 +201,16 @@ function checkHeatingCurveOffset(
  * Errors: duplicate relay `index`, an unknown `function`, an unknown or empty
  * `supportedStates`, an unknown `activeState` or one outside
  * `supportedStates`; `limitKw` missing or not positive on `power-reduction`,
- * or set on another function; `zoneIndex` or `supportedStates` on
- * `power-reduction`.
+ * or set on another function; `zoneIndex`, `supportedStates` or `activeState`
+ * on `power-reduction`; `active` on another function.
  *
  * Warnings: a `zoneIndex` naming no declared heating circuit / buffer tank /
  * DHW zone, two relays with the same function on the same zone,
  * `supportedStates` without `Normal` or with duplicates, a `dhw-heating-rod`
  * relay while the installation does not list a heating rod in
  * `additionalDevices`, two `power-reduction` relays with the same `limitKw`,
- * `activeWhenOpen` on another function than `power-reduction`.
+ * `activeWhenOpen` on another function than `power-reduction`, `active` on a
+ * `power-reduction` relay linked to a dry contact.
  *
  * @param relays - The declared SG Ready relays.
  * @param metadata - The heatpump metadata, for zones and additional devices.
@@ -245,6 +246,9 @@ function checkSgReadyRelays(
         }
         if (relay.activeWhenOpen !== undefined) {
             warnings.push(`${prefix}: activeWhenOpen only applies to power-reduction`);
+        }
+        if (relay.active !== undefined) {
+            errors.push(`${prefix}: active only applies to power-reduction — report activeState instead`);
         }
 
         const zoneField = relay.function === EnyoHeatpumpSgReadyFunctionEnum.Heating ? 'heatingCircuits'
@@ -295,9 +299,10 @@ function checkSgReadyRelays(
  * Checks one SG Ready relay with the function `power-reduction` (the §14a
  * EnWG dimming input), which has a power limit instead of zones and states.
  *
- * Errors: `limitKw` missing, not finite or not greater than 0; `zoneIndex` or
- * `supportedStates` set. Warnings: another `power-reduction` relay with the
- * same `limitKw`.
+ * Errors: `limitKw` missing, not finite or not greater than 0; `zoneIndex`,
+ * `supportedStates` or `activeState` set (the relay reports `active`).
+ * Warnings: another `power-reduction` relay with the same `limitKw`; `active`
+ * on a relay linked to a dry contact, whose state is read from the dry contact.
  *
  * @param relay - The relay, already known to have the `power-reduction` function.
  * @param prefix - Location prefix for the messages, e.g. `sgReadyRelays[index=3]`.
@@ -320,6 +325,12 @@ function checkPowerReductionRelay(
     }
     if (relay.supportedStates !== undefined) {
         errors.push(`${prefix}: supportedStates is not allowed on power-reduction`);
+    }
+    if (relay.activeState !== undefined) {
+        errors.push(`${prefix}: activeState is not allowed on power-reduction — report active instead`);
+    }
+    if (relay.active !== undefined && relay.applianceId !== undefined) {
+        warnings.push(`${prefix}: active is ignored on a relay linked to a dry contact — its state is read from the dry contact`);
     }
     const target = `${relay.function}@${relay.limitKw}`;
     if (targets.has(target)) {
