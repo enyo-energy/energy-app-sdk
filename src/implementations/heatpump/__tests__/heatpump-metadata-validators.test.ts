@@ -237,6 +237,89 @@ describe('validateHeatpumpAdvancedMetadata', () => {
     });
 });
 
+describe('validateHeatpumpAdvancedMetadata sgReadyRelays power-reduction', () => {
+    const {Heating, PowerReduction} = EnyoHeatpumpSgReadyFunctionEnum;
+    const {Normal, Recommended} = EnyoHeatpumpSgReadyStateEnum;
+    const base = {availableFeatures: [], heatingCircuits: [{index: 0}]};
+
+    it('accepts a power-reduction relay with limitKw, also normally closed and linked to a dry contact', () => {
+        expect(validateHeatpumpAdvancedMetadata({
+            ...base,
+            sgReadyRelays: [
+                {index: 0, function: Heating, supportedStates: [Normal, Recommended]},
+                {index: 1, function: PowerReduction, limitKw: 4.2, activeWhenOpen: true, applianceId: 'shelly-1'},
+            ],
+        })).toEqual({ok: true, errors: [], warnings: []});
+    });
+
+    it('requires a positive limitKw on power-reduction', () => {
+        for (const limitKw of [undefined, 0, -1, Number.NaN]) {
+            const result = validateHeatpumpAdvancedMetadata({
+                ...base, sgReadyRelays: [{index: 0, function: PowerReduction, limitKw}],
+            });
+            expect(result.ok).toBe(false);
+            expect(result.errors).toEqual(['sgReadyRelays[index=0]: power-reduction needs limitKw, a power in kW greater than 0']);
+        }
+    });
+
+    it('rejects limitKw on other functions and warns about activeWhenOpen there', () => {
+        const result = validateHeatpumpAdvancedMetadata({
+            ...base, sgReadyRelays: [{index: 0, function: Heating, limitKw: 4.2, activeWhenOpen: true}],
+        });
+        expect(result.errors).toEqual(['sgReadyRelays[index=0]: limitKw only applies to power-reduction']);
+        expect(result.warnings).toEqual(['sgReadyRelays[index=0]: activeWhenOpen only applies to power-reduction']);
+    });
+
+    it('rejects zoneIndex and supportedStates on power-reduction', () => {
+        const result = validateHeatpumpAdvancedMetadata({
+            ...base,
+            sgReadyRelays: [{index: 0, function: PowerReduction, limitKw: 4.2, zoneIndex: 0, supportedStates: [Normal]}],
+        });
+        expect(result.errors).toEqual([
+            'sgReadyRelays[index=0]: zoneIndex is not allowed on power-reduction',
+            'sgReadyRelays[index=0]: supportedStates is not allowed on power-reduction',
+        ]);
+    });
+
+    it('rejects activeState on power-reduction, also an unknown one', () => {
+        for (const activeState of [Normal, 'garbage' as EnyoHeatpumpSgReadyStateEnum]) {
+            const result = validateHeatpumpAdvancedMetadata({
+                ...base, sgReadyRelays: [{index: 0, function: PowerReduction, limitKw: 4.2, activeState}],
+            });
+            expect(result.errors).toEqual(['sgReadyRelays[index=0]: activeState is not allowed on power-reduction — report active instead']);
+        }
+    });
+
+    it('accepts active on power-reduction, warns when linked to a dry contact, rejects it elsewhere', () => {
+        expect(validateHeatpumpAdvancedMetadata({
+            ...base, sgReadyRelays: [{index: 0, function: PowerReduction, limitKw: 4.2, active: true}],
+        })).toEqual({ok: true, errors: [], warnings: []});
+
+        const linked = validateHeatpumpAdvancedMetadata({
+            ...base, sgReadyRelays: [{index: 0, function: PowerReduction, limitKw: 4.2, active: false, applianceId: 'shelly-1'}],
+        });
+        expect(linked.ok).toBe(true);
+        expect(linked.warnings).toEqual(['sgReadyRelays[index=0]: active is ignored on a relay linked to a dry contact — its state is read from the dry contact']);
+
+        const heating = validateHeatpumpAdvancedMetadata({
+            ...base, sgReadyRelays: [{index: 0, function: Heating, active: true}],
+        });
+        expect(heating.errors).toEqual(['sgReadyRelays[index=0]: active only applies to power-reduction — report activeState instead']);
+    });
+
+    it('warns about two power-reduction relays with the same limit', () => {
+        const result = validateHeatpumpAdvancedMetadata({
+            ...base,
+            sgReadyRelays: [
+                {index: 0, function: PowerReduction, limitKw: 4.2},
+                {index: 1, function: PowerReduction, limitKw: 4.2},
+            ],
+        });
+        expect(result.ok).toBe(true);
+        expect(result.warnings).toEqual(['sgReadyRelays[index=1]: another power-reduction relay already has limitKw 4.2']);
+    });
+});
+
 describe('validateHeatpumpAdvancedMetadata sgReadyRelays', () => {
     const {BufferTank, Heating, DhwHeatpump, DhwHeatingRod} = EnyoHeatpumpSgReadyFunctionEnum;
     const {Blocked, Normal, Recommended, Forced} = EnyoHeatpumpSgReadyStateEnum;
