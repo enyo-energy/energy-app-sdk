@@ -4766,6 +4766,8 @@ Drives an EV wallbox / charger. Has the richest command surface of all integrati
 - **Publish helpers:**
   - `publishChargingStarted(applianceId, data)` / `publishChargingStopped(applianceId, data)`
   - `publishChargingMeterValues(applianceId, data)` — periodic meter values during a session.
+    Report the per-phase currents in `currentL1`–`currentL3` (amperes) whenever the charger
+    measures them; omit a phase the charger does not measure rather than sending `0`.
   - `publishMaxChargingPowerChanged(applianceId, maxChargingPowerKw)` — e.g. on thermal derating.
   - `publishChargerStatusChanged(applianceId, data)` — OCPP-style status changes.
   - `publishEnergyManagementChargingState(applianceId, data)` — the app's own continuously

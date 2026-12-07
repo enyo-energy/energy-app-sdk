@@ -2916,6 +2916,17 @@ export interface EnyoDataBusChargingMeterValuesV1 extends EnyoDataBusMessage {
         voltageL2?: number;
         /** Voltage on phase L3 (optional for single/two-phase chargers) */
         voltageL3?: number;
+        /**
+         * Current drawn on phase L1 in amperes, as measured by the charger
+         * (e.g. OCPP `Current.Import` for phase L1). Omit when the charger does
+         * not measure it — do not send `0` for "unknown", since `0` means no
+         * current flows on that phase.
+         */
+        currentL1?: number;
+        /** Current drawn on phase L2 in amperes. Same rules as {@link currentL1}. */
+        currentL2?: number;
+        /** Current drawn on phase L3 in amperes. Same rules as {@link currentL1}. */
+        currentL3?: number;
         /** Electric vehicle state of charge in percent (if available) */
         evStateOfChargePercent?: number;
         /** Total energy delivered since session start in Watt hours */
