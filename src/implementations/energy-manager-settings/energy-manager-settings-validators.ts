@@ -27,6 +27,7 @@ import {
     EnergyManagerHeatingRodModeEnum,
     EnergyManagerAirConditioningModeEnum,
     EnergyManagerSettingEnum,
+    EnergyManagerStorageGridUseOptionEnum,
 } from '../../types/enyo-energy-manager-settings.js';
 import type {
     EnergyManagerSettingValues,
@@ -112,6 +113,9 @@ const HEATING_ROD_MODES: ReadonlySet<string> = new Set(
 const AIR_CONDITIONING_MODES: ReadonlySet<string> = new Set(
     Object.values(EnergyManagerAirConditioningModeEnum),
 );
+const STORAGE_GRID_USE_OPTIONS: ReadonlySet<string> = new Set(
+    Object.values(EnergyManagerStorageGridUseOptionEnum),
+);
 
 /**
  * Reads the effective value a dependency is gated on.
@@ -176,7 +180,12 @@ function isHeld(value: unknown): boolean {
  *   belongs to a smart plug on the site is not checked — the state carries no
  *   appliance list.
  * - `batteryDischargeToGrid` and `batteryChargeFromGrid` both `true`
- *   (**warning** — grid energy can end up in the EEG feed-in, Graustrom).
+ *   (**warning** — grid energy can end up in the EEG feed-in, Graustrom),
+ *   unless `storageGridUseOption` is `flat-rate`, under which mixing is allowed.
+ * - `storageGridUseOption` holds an enum member (**error**); `flat-rate`
+ *   always raises a reminder of the Pauschaloption's preconditions
+ *   (**warning** — PV ≤ 30 kWp, direct marketing, consents, state-aid
+ *   approval; none of them can be checked here).
  * - `null` and an empty array count as unset for the "stored" checks below.
  * - A parameter belonging to a mode other than the selected one is flagged by
  *   the gate check below, since {@link ENERGY_MANAGER_SETTING_DEPENDENCIES}
@@ -251,6 +260,22 @@ export function validateEnergyManagerSettingsState(
         if (values[key] !== undefined && !AIR_CONDITIONING_MODES.has(values[key])) {
             errors.push(`\`${key}\` "${values[key]}" is not an EnergyManagerAirConditioningModeEnum member.`);
         }
+    }
+    if (values.storageGridUseOption !== undefined
+        && !STORAGE_GRID_USE_OPTIONS.has(values.storageGridUseOption)) {
+        errors.push(
+            `\`storageGridUseOption\` "${values.storageGridUseOption}" is not an ` +
+                'EnergyManagerStorageGridUseOptionEnum member.',
+        );
+    }
+    if (values.storageGridUseOption === EnergyManagerStorageGridUseOptionEnum.FlatRate) {
+        warnings.push(
+            '`storageGridUseOption` is "flat-rate" (MiSpeL Pauschaloption): only for PV ≤ 30 kWp behind the ' +
+                'feed-in point (plug-in solar ≤ 2 kWp / 800 VA not counted), one operator, everything in ' +
+                'direct marketing — not under the fixed feed-in tariff; until 30.09.2027 only with the consent ' +
+                'of the grid operator and metering operator; usable only from the month after the EU state-aid ' +
+                'approval of § 19 Abs. 3c EEG.',
+        );
     }
     if (values.batteryEvDischargeMode !== undefined
         && !EV_DISCHARGE_MODES.has(values.batteryEvDischargeMode)) {
@@ -365,10 +390,12 @@ export function validateEnergyManagerSettingsState(
         }
     }
 
-    if (values.batteryDischargeToGrid === true && values.batteryChargeFromGrid === true) {
+    if (values.batteryDischargeToGrid === true && values.batteryChargeFromGrid === true
+        && values.storageGridUseOption !== EnergyManagerStorageGridUseOptionEnum.FlatRate) {
         warnings.push(
             '`batteryDischargeToGrid` and `batteryChargeFromGrid` are both true — grid energy can end up ' +
-                'in the EEG feed-in (Graustrom), which a fixed feed-in tariff does not pay for.',
+                'in the EEG feed-in (Graustrom), which a fixed feed-in tariff does not pay for. Under the MiSpeL ' +
+                'Pauschaloption set `storageGridUseOption` to "flat-rate".',
         );
     }
 
