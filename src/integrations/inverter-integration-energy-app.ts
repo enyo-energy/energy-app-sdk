@@ -24,12 +24,12 @@ import {checkInverterFeedInLimitContract} from "../implementations/inverter/pv-c
  * not met. The command is handled either way.
  */
 export abstract class InverterIntegrationEnergyApp extends IntegrationEnergyApp {
-    /**
-     * @param options - Standard integration options.
-     */
     /** Appliances already checked by {@link warnOnFeedInLimitContract}, so each warns at most once. */
     private readonly feedInLimitContractChecked = new Set<string>();
 
+    /**
+     * @param options - Standard integration options.
+     */
     protected constructor(options: IntegrationEnergyAppOptions) {
         super(options);
     }
