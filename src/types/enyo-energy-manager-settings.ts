@@ -72,6 +72,14 @@ export enum EnergyManagerSettingEnum {
      * declaring {@link EnyoBatteryFeature.GridDischarging}.
      */
     BatteryDischargeToGrid = 'battery-discharge-to-grid',
+    /**
+     * The MiSpeL option the operator agreed with the grid operator for the
+     * storage on this site — whether grid power and solar power may be mixed in
+     * the battery and fed back. The energy manager cannot detect it: it is a
+     * contract and metering question. See
+     * {@link EnergyManagerStorageGridUseOptionEnum}.
+     */
+    StorageGridUseOption = 'storage-grid-use-option',
 
     // ── PV ─────────────────────────────────────────────────────────────────
 
@@ -219,6 +227,54 @@ export enum EnergyManagerBatteryEvDischargeModeEnum {
      * express "no discharge" — that is {@link BlockDischarge}.
      */
     Unmanaged = 'unmanaged',
+}
+
+/**
+ * How grid power and solar power may be mixed in the site's storage, under the
+ * BNetzA MiSpeL decision (Az. 618-25-02, 1 October 2026).
+ *
+ * Since that decision a battery may hold grid power and solar power together
+ * and feed both into the grid without losing the EEG payment — but only once
+ * the operator has chosen an option with the grid operator. Without that choice
+ * {@link Exclusive} applies.
+ *
+ * Room is left for the Abgrenzungsoption (Anlage 1) as a later member.
+ */
+export enum EnergyManagerStorageGridUseOptionEnum {
+    /**
+     * Ausschließlichkeitsoption — the default, and what applies when nobody
+     * chose. The storage holds only on-site green power; grid power in the
+     * pack costs the EEG payment.
+     */
+    Exclusive = 'exclusive',
+    /**
+     * Pauschaloption (MiSpeL Anlage 2): grid and solar power may be mixed in the
+     * storage and fed back. The year's feed-in at the one bidirectional meter
+     * is split by flat-rate limits, per calendar year, where `Pinst` is all PV
+     * (kWp) behind the feed-in point and `SKinst` all storage capacity (kWh):
+     *
+     * - **P1** `= Pinst × 500 kWh/kWp` — feed-in up to here counts as
+     *   EEG-eligible (market premium, only in quarter hours with an applicable
+     *   value > 0).
+     * - **P2** `= 0.1 kWh/kW × Pinst / SKinst` for a battery; `0.2` with only a
+     *   bidirectional charge point; with both, the lower one.
+     * - **P3** `= P2 × P1` — indifference band: neither EEG payment nor relief.
+     * - **P4** `= P1 + P3` — feed-in above it counts as "saldierungsfähig" up to
+     *   the year's grid draw (only in quarter hours with a spot price ≥ 0):
+     *   levies, and by law grid fees, on that grid draw are reduced.
+     *
+     * Example: 8 kWp + 10 kWh → P1 = 4,000 kWh/a, P3 = 320 kWh/a,
+     * P4 = 4,320 kWh/a. Feed-in at negative prices gets neither the payment
+     * nor the relief.
+     *
+     * Only for PV ≤ 30 kWp behind the feed-in point (plug-in solar ≤ 2 kWp /
+     * 800 VA not counted), one operator, everything in direct marketing — the
+     * MiSpeL rules do not apply to the fixed feed-in tariff. Until 30 September
+     * 2027 only with the consent of the grid operator and the metering
+     * operator; usable only from the month after the EU state-aid approval of
+     * § 19 Abs. 3c EEG.
+     */
+    FlatRate = 'flat-rate',
 }
 
 /**
@@ -455,11 +511,28 @@ export interface EnergyManagerSettingValues {
      * Combined with {@link batteryChargeFromGrid} the battery can buy cheap and
      * sell dear, but grid energy then ends up in the feed-in and may be paid as
      * if it were PV (Graustrom) — which an EEG feed-in tariff does not allow.
-     * The validator warns when both are `true`.
+     * The validator warns when both are `true`, unless
+     * {@link storageGridUseOption} is
+     * {@link EnergyManagerStorageGridUseOptionEnum.FlatRate}, under which
+     * mixing is allowed.
      *
      * Only meaningful while {@link batteryControl} is `true`.
      */
     batteryDischargeToGrid?: boolean;
+    /**
+     * The MiSpeL option agreed with the grid operator for the storage on this
+     * site. Unset means
+     * {@link EnergyManagerStorageGridUseOptionEnum.Exclusive}: the battery may
+     * hold only on-site green power. With
+     * {@link EnergyManagerStorageGridUseOptionEnum.FlatRate} the battery may
+     * also sell grid-charged energy.
+     *
+     * The energy manager does not detect it — it is what the operator agreed,
+     * not something measured.
+     *
+     * Only meaningful while {@link batteryControl} is `true`.
+     */
+    storageGridUseOption?: EnergyManagerStorageGridUseOptionEnum;
 
     /**
      * Whether the energy manager may steer the PV systems for optimisation —
@@ -736,7 +809,7 @@ export interface EnergyManagerSettingDependency {
 /**
  * Which settings are gated by which, as data.
  *
- * Fifteen of the twenty-two settings only mean anything while another one holds a specific
+ * Sixteen of the twenty-three settings only mean anything while another one holds a specific
  * value. Encoding that here rather than in prose gives the cockpit a single
  * source of truth for greying out dependent controls, and lets
  * `validateEnergyManagerSettingsState()` flag values that can never take effect.
@@ -785,6 +858,10 @@ export const ENERGY_MANAGER_SETTING_DEPENDENCIES: Readonly<
         equals: true,
     },
     [EnergyManagerSettingEnum.BatteryDischargeToGrid]: {
+        requires: EnergyManagerSettingEnum.BatteryControl,
+        equals: true,
+    },
+    [EnergyManagerSettingEnum.StorageGridUseOption]: {
         requires: EnergyManagerSettingEnum.BatteryControl,
         equals: true,
     },
@@ -840,6 +917,7 @@ export const ENERGY_MANAGER_SETTING_VALUE_KEYS: Readonly<
         'batteryDischargeBlockedSmartPlugApplianceIds',
     ],
     [EnergyManagerSettingEnum.BatteryDischargeToGrid]: ['batteryDischargeToGrid'],
+    [EnergyManagerSettingEnum.StorageGridUseOption]: ['storageGridUseOption'],
     [EnergyManagerSettingEnum.PvControl]: ['pvControl'],
     [EnergyManagerSettingEnum.HeatpumpControl]: ['heatpumpControl'],
     [EnergyManagerSettingEnum.HeatpumpEcoModeInExpensiveTimes]: ['heatpumpEcoModeInExpensiveTimes'],

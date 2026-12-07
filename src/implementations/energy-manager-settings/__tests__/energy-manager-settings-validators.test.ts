@@ -6,6 +6,7 @@ import {
     EnergyManagerBatteryEvDischargeModeEnum,
     EnergyManagerHeatingRodModeEnum,
     EnergyManagerSettingEnum,
+    EnergyManagerStorageGridUseOptionEnum,
     type EnergyManagerSettingValues,
     type EnergyManagerSettingsState,
 } from '../../../types/enyo-energy-manager-settings.js';
@@ -835,5 +836,50 @@ describe('validateEnergyManagerSettingsState — battery discharge to grid', () 
             state({batteryControl: true, batteryChargeFromGrid: false, batteryDischargeToGrid: true}),
         );
         expect(one.warnings).toEqual([]);
+    });
+});
+
+describe('validateEnergyManagerSettingsState — storage grid use option (MiSpeL)', () => {
+    const {Exclusive, FlatRate} = EnergyManagerStorageGridUseOptionEnum;
+
+    it('is gated on battery control', () => {
+        expect(getEnergyManagerSettingDependency(EnergyManagerSettingEnum.StorageGridUseOption))
+            .toEqual({requires: EnergyManagerSettingEnum.BatteryControl, equals: true});
+        const {warnings} = validateEnergyManagerSettingsState(state({storageGridUseOption: Exclusive}));
+        expect(warnings.some((w) => w.includes('storage-grid-use-option'))).toBe(true);
+    });
+
+    it('rejects a value outside the enum', () => {
+        const {ok, errors} = validateEnergyManagerSettingsState(state({
+            batteryControl: true,
+            storageGridUseOption: 'delimitation' as EnergyManagerStorageGridUseOptionEnum,
+        }));
+        expect(ok).toBe(false);
+        expect(errors.some((e) => e.includes('storageGridUseOption'))).toBe(true);
+    });
+
+    it('accepts the exclusive option without a warning', () => {
+        const result = validateEnergyManagerSettingsState(state({batteryControl: true, storageGridUseOption: Exclusive}));
+        expect(result).toEqual({ok: true, errors: [], warnings: []});
+    });
+
+    it('always reminds of the preconditions of the flat-rate option', () => {
+        const {ok, warnings} = validateEnergyManagerSettingsState(
+            state({batteryControl: true, storageGridUseOption: FlatRate}),
+        );
+        expect(ok).toBe(true);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain('30 kWp');
+        expect(warnings[0]).toContain('direct marketing');
+        expect(warnings[0]).toContain('§ 19 Abs. 3c EEG');
+    });
+
+    it('drops the Graustrom warning under the flat-rate option, keeps it under exclusive', () => {
+        const both = {batteryControl: true, batteryChargeFromGrid: true, batteryDischargeToGrid: true};
+        const flatRate = validateEnergyManagerSettingsState(state({...both, storageGridUseOption: FlatRate}));
+        expect(flatRate.warnings.some((w) => w.includes('Graustrom'))).toBe(false);
+
+        const exclusive = validateEnergyManagerSettingsState(state({...both, storageGridUseOption: Exclusive}));
+        expect(exclusive.warnings.some((w) => w.includes('Graustrom'))).toBe(true);
     });
 });
