@@ -797,3 +797,43 @@ describe('validateEnergyManagerSettingsState — heat pump eco mode in expensive
             .toEqual(['heatpumpEcoModeInExpensiveTimes']);
     });
 });
+
+describe('validateEnergyManagerSettingsState — PV control', () => {
+    it('accepts a boolean and rejects anything else', () => {
+        expect(validateEnergyManagerSettingsState(state({pvControl: false})).ok).toBe(true);
+        expect(validateEnergyManagerSettingsState(state({pvControl: 'yes' as unknown as boolean})).ok).toBe(false);
+    });
+
+    it('is an ungated root', () => {
+        expect(getEnergyManagerSettingDependency(EnergyManagerSettingEnum.PvControl)).toBeNull();
+    });
+});
+
+describe('validateEnergyManagerSettingsState — battery discharge to grid', () => {
+    it('is gated on battery control', () => {
+        expect(ENERGY_MANAGER_SETTING_DEPENDENCIES[EnergyManagerSettingEnum.BatteryDischargeToGrid])
+            .toEqual({requires: EnergyManagerSettingEnum.BatteryControl, equals: true});
+        const {warnings} = validateEnergyManagerSettingsState(state({batteryDischargeToGrid: true}));
+        expect(warnings.some((w) => w.includes('battery-discharge-to-grid'))).toBe(true);
+    });
+
+    it('rejects a non-boolean value', () => {
+        const {ok} = validateEnergyManagerSettingsState(
+            state({batteryControl: true, batteryDischargeToGrid: 1 as unknown as boolean}),
+        );
+        expect(ok).toBe(false);
+    });
+
+    it('warns when the battery may both charge from and discharge into the grid', () => {
+        const both = validateEnergyManagerSettingsState(
+            state({batteryControl: true, batteryChargeFromGrid: true, batteryDischargeToGrid: true}),
+        );
+        expect(both.ok).toBe(true);
+        expect(both.warnings.some((w) => w.includes('Graustrom'))).toBe(true);
+
+        const one = validateEnergyManagerSettingsState(
+            state({batteryControl: true, batteryChargeFromGrid: false, batteryDischargeToGrid: true}),
+        );
+        expect(one.warnings).toEqual([]);
+    });
+});

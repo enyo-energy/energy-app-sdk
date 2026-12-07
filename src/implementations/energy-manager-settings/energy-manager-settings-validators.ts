@@ -175,6 +175,8 @@ function isHeld(value: unknown): boolean {
  *   strings (**error**), without duplicates (**warning**). Whether each id
  *   belongs to a smart plug on the site is not checked — the state carries no
  *   appliance list.
+ * - `batteryDischargeToGrid` and `batteryChargeFromGrid` both `true`
+ *   (**warning** — grid energy can end up in the EEG feed-in, Graustrom).
  * - `null` and an empty array count as unset for the "stored" checks below.
  * - A parameter belonging to a mode other than the selected one is flagged by
  *   the gate check below, since {@link ENERGY_MANAGER_SETTING_DEPENDENCIES}
@@ -225,7 +227,8 @@ export function validateEnergyManagerSettingsState(
     const values = state.values ?? {};
 
     // ── value formats ──────────────────────────────────────────────────────
-    for (const key of ['batteryControl', 'batteryChargeFromGrid', 'heatpumpControl',
+    for (const key of ['batteryControl', 'batteryChargeFromGrid', 'batteryDischargeToGrid', 'pvControl',
+        'heatpumpControl',
         'heatpumpEcoModeInExpensiveTimes', 'heatingRodControl', 'airConditioningControl', 'chargerControl',
         'gridOptimizedEvCharging', 'gridOptimizedBehavior'] as const) {
         if (values[key] !== undefined && typeof values[key] !== 'boolean') {
@@ -360,6 +363,13 @@ export function validateEnergyManagerSettingsState(
                 }
             }
         }
+    }
+
+    if (values.batteryDischargeToGrid === true && values.batteryChargeFromGrid === true) {
+        warnings.push(
+            '`batteryDischargeToGrid` and `batteryChargeFromGrid` are both true — grid energy can end up ' +
+                'in the EEG feed-in (Graustrom), which a fixed feed-in tariff does not pay for.',
+        );
     }
 
     if (values.heatingRodBatteryDischargeSocLimitPercent !== undefined
