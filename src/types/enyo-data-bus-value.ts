@@ -3770,6 +3770,21 @@ export interface EnyoDataBusEnergyManagementChargingStateV1 extends EnyoDataBusM
          * charger is drawing, `0` when it is not drawing at all.
          */
         activePhases: number;
+        /**
+         * How many phases actually carry current in the sample this message
+         * describes (taken at {@link measuredAtIso}) — `1`, `2` or `3`.
+         *
+         * A phase counts when it carries more than 0.5 A. The sample counts
+         * only when its strongest phase carries at least 5 A; below that the
+         * draw is the car's electronics or a ramp, and the field is omitted.
+         * Also omitted when the charger does not measure per-phase current.
+         *
+         * Measured, not rounded to a configuration the charger offers: a car
+         * that charges on two phases at a three-phase box is `2`, while
+         * {@link activePhases} stays the box's configuration in force (`3`).
+         * A unitless count.
+         */
+        drawingPhases?: number;
         /** Whether a phase switch is possible right now, and if not, until when. */
         phaseSwitching: EnyoChargingPhaseSwitchingState;
         /**
@@ -4921,7 +4936,9 @@ export interface EnyoDataBusHeatpumpRecommendationStatusV1 extends EnyoDataBusMe
 /**
  * Command message to set or reset the inverter's grid feed-in power limit.
  * When a limit is set, the inverter will not feed more than the specified power into the grid.
- * When set to null, the feed-in limit is removed and the inverter returns to default behavior.
+ * When set to null, the command's limit is lifted and the inverter returns to
+ * its **own default limit** — e.g. the 60 % or 70 % cap it was commissioned
+ * with — not to "unlimited".
  *
  * **What the limit is measured against** is told by the inverter's declared
  * {@link EnyoInverterApplianceAvailableFeaturesEnum} features, not by a
@@ -4936,10 +4953,21 @@ export interface EnyoDataBusHeatpumpRecommendationStatusV1 extends EnyoDataBusMe
  *   (`cap = production − export`) and must never send a flat `0`, which
  *   would also take the house load off PV.
  *
- * An app that handles this command declares the feature that matches what
- * its device does, and declares
+ * An app that handles this command declares
  * {@link EnyoApplianceAvailableFeaturesEnum.LimitPowerProduction} on the
- * appliance, since energy managers only steer inverters with that feature.
+ * appliance — energy managers only steer inverters with that feature — **and
+ * exactly one** of `FeedInLimitation` or `PowerLimitation`, the one that
+ * matches what its device does. If in doubt, declare `PowerLimitation`: a
+ * sender that takes a production cap for an export cap blocks the house load
+ * too, the other way round it only curtails less than it could.
+ * `InverterIntegrationEnergyApp` warns once per appliance when this is not so
+ * (`checkInverterFeedInLimitContract()`).
+ *
+ * The app further:
+ * - answers `Accepted` only once the limit is written to the device, and
+ *   `NotSupported` when it cannot write it;
+ * - reports the limit actually in force in
+ *   {@link EnyoInverterApplianceMetadata.activeProductionLimitationW}.
  */
 export interface EnyoDataBusSetInverterFeedInLimitV1 extends EnyoDataBusMessage {
     type: 'message';
@@ -4947,7 +4975,10 @@ export interface EnyoDataBusSetInverterFeedInLimitV1 extends EnyoDataBusMessage 
     /** ID of the inverter appliance to limit */
     applianceId: string;
     data: {
-        /** Feed-in limit in watts, or null to reset to default (no limit) */
+        /**
+         * Limit in watts (export or production, see above), or `null` to lift
+         * it and restore the device's own default limit (not "unlimited").
+         */
         feedInLimitW: number | null;
         /** Optional reason why this command was issued */
         reason?: EnyoDataBusCommandReason;

@@ -66,6 +66,27 @@ export enum EnergyManagerSettingEnum {
      * the user. Unset or empty means no smart plug is blocked.
      */
     BatteryDischargeBlockedSmartPlugs = 'battery-discharge-blocked-smart-plugs',
+    /**
+     * Whether the energy manager may discharge the battery into the grid —
+     * selling stored energy while the feed-in price is high. Only for batteries
+     * declaring {@link EnyoBatteryFeature.GridDischarging}.
+     */
+    BatteryDischargeToGrid = 'battery-discharge-to-grid',
+
+    // ── PV ─────────────────────────────────────────────────────────────────
+
+    /**
+     * Whether the energy manager may steer the PV systems for optimisation
+     * (today: stopping feed-in at negative prices for inverters with
+     * {@link EnyoInverterApplianceMetadata.blockFeedInOnNegativePrices}).
+     * **On by default.**
+     *
+     * Does not cover a §14a production limitation: that is a duty and is always
+     * executed. An inverter with
+     * {@link EnyoInverterApplianceMetadata.controlAllowed} `false` is never
+     * steered, whatever this says.
+     */
+    PvControl = 'pv-control',
 
     // ── Heat pump ──────────────────────────────────────────────────────────
 
@@ -423,6 +444,39 @@ export interface EnergyManagerSettingValues {
      * Only meaningful while {@link batteryControl} is `true`.
      */
     batteryDischargeBlockedSmartPlugApplianceIds?: string[];
+    /**
+     * Whether the energy manager may discharge the battery into the grid —
+     * selling stored energy while the feed-in price is high, beyond what the
+     * house itself consumes. **Off by default** — absent or `false` means off.
+     *
+     * Only batteries declaring {@link EnyoBatteryFeature.GridDischarging} can
+     * follow it; on all others the setting has no effect.
+     *
+     * Combined with {@link batteryChargeFromGrid} the battery can buy cheap and
+     * sell dear, but grid energy then ends up in the feed-in and may be paid as
+     * if it were PV (Graustrom) — which an EEG feed-in tariff does not allow.
+     * The validator warns when both are `true`.
+     *
+     * Only meaningful while {@link batteryControl} is `true`.
+     */
+    batteryDischargeToGrid?: boolean;
+
+    /**
+     * Whether the energy manager may steer the PV systems for optimisation —
+     * today: stopping feed-in at negative prices on the inverters whose
+     * {@link EnyoInverterApplianceMetadata.blockFeedInOnNegativePrices} is
+     * `true`. **On by default** —
+     * absent means `true`, unlike the other control switches; only `false`
+     * turns it off.
+     *
+     * Does not cover a §14a production limitation
+     * (`GridOperatorPowerLimitationV1`): that is a duty, not an optimisation,
+     * and is always executed. Independent of the inverter's own
+     * {@link EnyoInverterApplianceMetadata.controlAllowed}: an inverter with
+     * `controlAllowed === false` is never steered. Check both with
+     * `isPvControlled()`.
+     */
+    pvControl?: boolean;
 
     /**
      * Whether the energy manager may steer the heat pump.
@@ -682,7 +736,7 @@ export interface EnergyManagerSettingDependency {
 /**
  * Which settings are gated by which, as data.
  *
- * Fourteen of the twenty settings only mean anything while another one holds a specific
+ * Fifteen of the twenty-two settings only mean anything while another one holds a specific
  * value. Encoding that here rather than in prose gives the cockpit a single
  * source of truth for greying out dependent controls, and lets
  * `validateEnergyManagerSettingsState()` flag values that can never take effect.
@@ -727,6 +781,10 @@ export const ENERGY_MANAGER_SETTING_DEPENDENCIES: Readonly<
         equals: true,
     },
     [EnergyManagerSettingEnum.BatteryDischargeBlockedSmartPlugs]: {
+        requires: EnergyManagerSettingEnum.BatteryControl,
+        equals: true,
+    },
+    [EnergyManagerSettingEnum.BatteryDischargeToGrid]: {
         requires: EnergyManagerSettingEnum.BatteryControl,
         equals: true,
     },
@@ -781,6 +839,8 @@ export const ENERGY_MANAGER_SETTING_VALUE_KEYS: Readonly<
     [EnergyManagerSettingEnum.BatteryDischargeBlockedSmartPlugs]: [
         'batteryDischargeBlockedSmartPlugApplianceIds',
     ],
+    [EnergyManagerSettingEnum.BatteryDischargeToGrid]: ['batteryDischargeToGrid'],
+    [EnergyManagerSettingEnum.PvControl]: ['pvControl'],
     [EnergyManagerSettingEnum.HeatpumpControl]: ['heatpumpControl'],
     [EnergyManagerSettingEnum.HeatpumpEcoModeInExpensiveTimes]: ['heatpumpEcoModeInExpensiveTimes'],
     [EnergyManagerSettingEnum.HeatingRodControl]: ['heatingRodControl'],

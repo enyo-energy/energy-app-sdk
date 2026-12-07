@@ -190,6 +190,11 @@ export interface EnyoInverterApplianceMetadata {
      * `EnyoDataBusSetInverterFeedInLimitV1`.
      *
      * `undefined` means "not configured" and should be treated as `false`.
+     *
+     * The energy manager acts on it only while it may steer PV at all: the
+     * house-wide {@link EnergyManagerSettingValues.pvControl} is not `false`
+     * and {@link controlAllowed} is not `false`. Check all of it with
+     * `isInverterFeedInBlockedOnNegativePrices()`.
      */
     blockFeedInOnNegativePrices?: boolean;
     /**
