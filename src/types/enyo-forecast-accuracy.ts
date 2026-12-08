@@ -8,23 +8,38 @@
  */
 
 /** The forecasts whose accuracy an energy app can report. */
-export type EnyoForecastAccuracyType =
-    | 'pv-production'
-    | 'home-consumption'
-    | 'heatpump-consumption'
-    | 'battery-soc';
+export enum EnyoForecastAccuracyTypeEnum {
+    /** PV production per inverter, unit {@link EnyoForecastScoreUnitEnum.Wh}. */
+    PvProduction = 'pv-production',
+    /** Household base load without managed appliances, house-wide, unit {@link EnyoForecastScoreUnitEnum.Wh}. */
+    HomeConsumption = 'home-consumption',
+    /** Electrical consumption per heat pump, unit {@link EnyoForecastScoreUnitEnum.Wh}. */
+    HeatpumpConsumption = 'heatpump-consumption',
+    /** Planned against measured state of charge per battery, unit {@link EnyoForecastScoreUnitEnum.Percent}. */
+    BatterySoc = 'battery-soc',
+}
 
-/**
- * How far ahead of a slot the scored forecast was made.
- *
- * - `day-ahead`: the first forecast the slot had on its own local day (normally the one in force at midnight).
- * - `6h`: the forecast in force when the slot was six hours ahead.
- * - `1h`: the forecast in force when the slot was one hour ahead.
- */
-export type EnyoForecastLead = 'day-ahead' | '6h' | '1h';
+/** How far ahead of a slot the scored forecast was made. */
+export enum EnyoForecastLeadEnum {
+    /** The first forecast the slot had on its own local day (normally the one in force at midnight). */
+    DayAhead = 'day-ahead',
+    /** The forecast in force when the slot was twelve hours ahead. */
+    TwelveHours = '12h',
+    /** The forecast in force when the slot was six hours ahead. */
+    SixHours = '6h',
+    /** The forecast in force when the slot was one hour ahead. */
+    OneHour = '1h',
+    /** The forecast in force when the slot was fifteen minutes ahead. */
+    FifteenMinutes = '15min',
+}
 
-/** The unit of {@link EnyoForecastDayScore} sums: watt-hours for energy forecasts, percent for a state of charge. */
-export type EnyoForecastScoreUnit = 'Wh' | 'percent';
+/** The unit of {@link EnyoForecastDayScore} sums. */
+export enum EnyoForecastScoreUnitEnum {
+    /** Energy forecasts: slot values are mean power in W, sums are watt-hours. */
+    Wh = 'Wh',
+    /** A state of charge: slot values and sums are percent. */
+    Percent = 'percent',
+}
 
 /**
  * The largest deviation of one day in one direction.
@@ -42,15 +57,15 @@ export interface EnyoForecastExtreme {
 /** One day of one forecast series at one lead time, scored against what was measured. */
 export interface EnyoForecastDayScore {
     /** Which forecast is scored. */
-    forecastType: EnyoForecastAccuracyType;
+    forecastType: EnyoForecastAccuracyTypeEnum;
     /** The appliance the series belongs to; omitted for a house-wide series. */
     applianceId?: string;
-    /** The local calendar day of the site, `YYYY-MM-DD`. */
-    dayLocal: string;
+    /** The local calendar day of the site as a number `YYYYMMDD`, e.g. `20261204`. */
+    day: number;
     /** How far ahead the scored forecast was made. */
-    lead: EnyoForecastLead;
+    lead: EnyoForecastLeadEnum;
     /** Unit of `forecastSum`, `actualSum` and `absErrorSum`. */
-    unit: EnyoForecastScoreUnit;
+    unit: EnyoForecastScoreUnitEnum;
     /** Number of scored slots. Slots the app judged not meaningful are not counted. */
     slots: number;
     /** Sum of the forecast over the scored slots (Wh, or percent summed per slot). */
@@ -75,7 +90,12 @@ export interface EnyoForecastDayScore {
 }
 
 /** Whether a heating-curve controller sends its offset to the heat pump or only recommends it. */
-export type EnyoHeatingCurveMode = 'active' | 'shadow';
+export enum EnyoHeatingCurveModeEnum {
+    /** The offset is sent to the heat pump. */
+    Active = 'active',
+    /** The offset is only recommended (shadow mode). */
+    Shadow = 'shadow',
+}
 
 /** One day of one heating circuit under heating-curve optimisation. */
 export interface EnyoHeatingCurveDay {
@@ -83,10 +103,10 @@ export interface EnyoHeatingCurveDay {
     heatpumpApplianceId: string;
     /** Index of the heating circuit on that heat pump. */
     circuitIndex: number;
-    /** The local calendar day of the site, `YYYY-MM-DD`. */
-    dayLocal: string;
-    /** `active` when the offset is sent to the heat pump, `shadow` when it is only recommended. */
-    mode: EnyoHeatingCurveMode;
+    /** The local calendar day of the site as a number `YYYYMMDD`, e.g. `20261204`. */
+    day: number;
+    /** Whether the offset was sent to the heat pump or only recommended. */
+    mode: EnyoHeatingCurveModeEnum;
     /** The flow offset the day was heated with, in kelvin, relative to the initial curve (negative = lowered). */
     offsetK: number;
     /** The offset the controller holds for cold days (the curve's slope), in kelvin. */

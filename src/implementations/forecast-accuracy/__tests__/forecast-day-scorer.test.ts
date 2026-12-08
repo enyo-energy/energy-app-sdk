@@ -1,5 +1,10 @@
 import {describe, expect, it} from 'vitest';
-import {ForecastDayScorer, ForecastDayScorerOptions} from '../forecast-day-scorer.js';
+import {FORECAST_ACCURACY_LEADS, ForecastDayScorer, ForecastDayScorerOptions} from '../forecast-day-scorer.js';
+import {
+    EnyoForecastAccuracyTypeEnum,
+    EnyoForecastLeadEnum,
+    EnyoForecastScoreUnitEnum,
+} from '../../../types/enyo-forecast-accuracy.js';
 
 const SLOT_MS = 15 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -7,9 +12,11 @@ const HOUR_MS = 60 * 60 * 1000;
 /** Instant of an ISO string with offset, e.g. `at('2026-12-01T12:00:00+01:00')`. */
 const at = (iso: string): number => Date.parse(iso);
 
+const {DayAhead, TwelveHours, SixHours, OneHour, FifteenMinutes} = EnyoForecastLeadEnum;
+
 const pvOptions: ForecastDayScorerOptions = {
-    forecastType: 'pv-production',
-    unit: 'Wh',
+    forecastType: EnyoForecastAccuracyTypeEnum.PvProduction,
+    unit: EnyoForecastScoreUnitEnum.Wh,
     timeZone: 'Europe/Berlin',
     scorerVersion: 'test-1',
 };
@@ -35,30 +42,49 @@ describe('ForecastDayScorer', () => {
             scorer.noteForecast('inv-1', [{startMs: slot, value: 200}], at('2026-12-01T05:00:00+01:00'));
             scorer.noteForecast('inv-1', [{startMs: slot, value: 300}], at('2026-12-01T06:30:00+01:00'));
             scorer.noteForecast('inv-1', [{startMs: slot, value: 400}], at('2026-12-01T11:30:00+01:00'));
+            // issued only ten minutes ahead: too late for every lead
+            scorer.noteForecast('inv-1', [{startMs: slot, value: 900}], at('2026-12-01T11:50:00+01:00'));
             scorer.settle('inv-1', slot, 250);
             return scorer.takeCompletedDays(at('2026-12-02T00:15:00+01:00'));
         }
 
         it('scores day-ahead on the first forecast of the slot\'s own local day', () => {
-            const dayAhead = scoreOneSlot().find((score) => score.lead === 'day-ahead');
+            const dayAhead = scoreOneSlot().find((score) => score.lead === DayAhead);
             expect(dayAhead?.forecastSum).toBe(100 * 0.25);
         });
 
-        it('scores 6h and 1h on the forecast in force when the slot was that far ahead', () => {
+        it('scores 12h, 6h, 1h and 15min on the forecast in force when the slot was that far ahead', () => {
             const scores = scoreOneSlot();
-            expect(scores.find((score) => score.lead === '6h')?.forecastSum).toBe(200 * 0.25);
-            expect(scores.find((score) => score.lead === '1h')?.forecastSum).toBe(300 * 0.25);
+            expect(scores.find((score) => score.lead === TwelveHours)?.forecastSum).toBe(50 * 0.25);
+            expect(scores.find((score) => score.lead === SixHours)?.forecastSum).toBe(200 * 0.25);
+            expect(scores.find((score) => score.lead === OneHour)?.forecastSum).toBe(300 * 0.25);
+            expect(scores.find((score) => score.lead === FifteenMinutes)?.forecastSum).toBe(400 * 0.25);
+        });
+
+        it('counts a forecast issued exactly the lead time ahead, but not one a minute later', () => {
+            const scorer = new ForecastDayScorer({...pvOptions, leads: [TwelveHours, FifteenMinutes]});
+            scorer.noteForecast('inv-1', [{startMs: slot, value: 100}], slot - 12 * HOUR_MS);
+            scorer.noteForecast('inv-1', [{startMs: slot, value: 200}], slot - 12 * HOUR_MS + 60_000);
+            scorer.noteForecast('inv-1', [{startMs: slot, value: 300}], slot - SLOT_MS);
+            scorer.noteForecast('inv-1', [{startMs: slot, value: 400}], slot - SLOT_MS + 60_000);
+            scorer.settle('inv-1', slot, 0);
+            const scores = scorer.takeCompletedDays(at('2026-12-02T00:15:00+01:00'));
+            expect(scores.map((score) => [score.lead, score.forecastSum])).toEqual([
+                [TwelveHours, 100 * 0.25],
+                [FifteenMinutes, 300 * 0.25],
+            ]);
         });
 
         it('returns one score per lead in canonical order with the score fields filled', () => {
             const scores = scoreOneSlot();
-            expect(scores.map((score) => score.lead)).toEqual(['day-ahead', '6h', '1h']);
+            expect(scores.map((score) => score.lead)).toEqual([DayAhead, TwelveHours, SixHours, OneHour, FifteenMinutes]);
+            expect(scores.map((score) => score.lead)).toEqual([...FORECAST_ACCURACY_LEADS]);
             expect(scores[0]).toEqual({
-                forecastType: 'pv-production',
+                forecastType: EnyoForecastAccuracyTypeEnum.PvProduction,
                 applianceId: 'inv-1',
-                dayLocal: '2026-12-01',
-                lead: 'day-ahead',
-                unit: 'Wh',
+                day: 20261201,
+                lead: DayAhead,
+                unit: EnyoForecastScoreUnitEnum.Wh,
                 slots: 1,
                 forecastSum: 25,
                 actualSum: 62.5,
@@ -68,12 +94,14 @@ describe('ForecastDayScorer', () => {
                 hourlyCount: Array.from({length: 24}, (_, hour) => (hour === 12 ? 1 : 0)),
                 scorerVersion: 'test-1',
             });
-            expect(scores[2]?.maxUnder).toEqual({value: -50, atIso: '2026-12-01T11:00:00.000Z'});
-            expect(scores[2]?.maxOver).toBeUndefined();
+            expect(scores[3]?.maxUnder).toEqual({value: -50, atIso: '2026-12-01T11:00:00.000Z'});
+            expect(scores[3]?.maxOver).toBeUndefined();
+            expect(scores[4]?.maxUnder).toEqual({value: -150, atIso: '2026-12-01T11:00:00.000Z'});
+            expect(scores[1]?.maxOver).toEqual({value: 200, atIso: '2026-12-01T11:00:00.000Z'});
         });
 
         it('keeps the first day-ahead parking even when forecasts arrive out of order', () => {
-            const scorer = new ForecastDayScorer({...pvOptions, leads: ['day-ahead']});
+            const scorer = new ForecastDayScorer({...pvOptions, leads: [DayAhead]});
             scorer.noteForecast(undefined, [{startMs: slot, value: 200}], at('2026-12-01T05:00:00+01:00'));
             scorer.noteForecast(undefined, [{startMs: slot, value: 100}], at('2026-12-01T00:05:00+01:00'));
             scorer.settle(undefined, slot, 100);
@@ -83,10 +111,10 @@ describe('ForecastDayScorer', () => {
         });
 
         it('only scores the configured leads', () => {
-            const scorer = new ForecastDayScorer({...pvOptions, leads: ['1h']});
+            const scorer = new ForecastDayScorer({...pvOptions, leads: [OneHour]});
             scorer.noteForecast('inv-1', [{startMs: slot, value: 100}], at('2026-12-01T00:05:00+01:00'));
             scorer.settle('inv-1', slot, 100);
-            expect(scorer.takeCompletedDays(at('2026-12-03T00:00:00+01:00')).map((score) => score.lead)).toEqual(['1h']);
+            expect(scorer.takeCompletedDays(at('2026-12-03T00:00:00+01:00')).map((score) => score.lead)).toEqual([OneHour]);
         });
 
         it('ignores slots that already started when the forecast was issued', () => {
@@ -109,7 +137,7 @@ describe('ForecastDayScorer', () => {
         scorer.settle('inv-1', noon + SLOT_MS, 0); // settled twice — the second one is ignored
 
         const scores = scorer.takeCompletedDays(at('2026-12-02T01:00:00+01:00'));
-        expect(scores).toHaveLength(3);
+        expect(scores).toHaveLength(FORECAST_ACCURACY_LEADS.length);
         for (const score of scores) {
             expect(score.slots).toBe(1);
             expect(score.actualSum).toBe(200);
@@ -118,7 +146,7 @@ describe('ForecastDayScorer', () => {
     });
 
     it('keeps the largest signed deviation in each direction, earlier slot on a tie', () => {
-        const scorer = new ForecastDayScorer({...pvOptions, leads: ['day-ahead']});
+        const scorer = new ForecastDayScorer({...pvOptions, leads: [DayAhead]});
         const base = at('2026-12-01T10:00:00+01:00');
         scorer.noteForecast('inv-1', slots(base, base + 5 * SLOT_MS, 1000), at('2026-12-01T00:00:00+01:00'));
         const actuals = [1300, 1500, 400, 1500, 900];
@@ -132,7 +160,7 @@ describe('ForecastDayScorer', () => {
     });
 
     it('omits the extremes when no slot deviated in that direction', () => {
-        const scorer = new ForecastDayScorer({...pvOptions, leads: ['day-ahead']});
+        const scorer = new ForecastDayScorer({...pvOptions, leads: [DayAhead]});
         const noon = at('2026-12-01T12:00:00+01:00');
         scorer.noteForecast('inv-1', [{startMs: noon, value: 1000}], at('2026-12-01T00:00:00+01:00'));
         scorer.settle('inv-1', noon, 1000);
@@ -142,7 +170,7 @@ describe('ForecastDayScorer', () => {
     });
 
     it('sums signed deviations into 24 local hour buckets', () => {
-        const scorer = new ForecastDayScorer({...pvOptions, leads: ['day-ahead']});
+        const scorer = new ForecastDayScorer({...pvOptions, leads: [DayAhead]});
         const midnight = at('2026-12-01T00:00:00+01:00');
         scorer.noteForecast(undefined, slots(midnight, midnight + 24 * HOUR_MS, 1000), midnight);
         for (let startMs = midnight; startMs < midnight + 24 * HOUR_MS; startMs += SLOT_MS) {
@@ -160,7 +188,7 @@ describe('ForecastDayScorer', () => {
     });
 
     it('converts W to Wh by the slot length', () => {
-        const scorer = new ForecastDayScorer({...pvOptions, slotMinutes: 60, leads: ['day-ahead']});
+        const scorer = new ForecastDayScorer({...pvOptions, slotMinutes: 60, leads: [DayAhead]});
         const noon = at('2026-12-01T12:00:00+01:00');
         scorer.noteForecast('inv-1', [{startMs: noon, value: 2000}], at('2026-12-01T00:00:00+01:00'));
         scorer.settle('inv-1', noon, 1500);
@@ -171,7 +199,11 @@ describe('ForecastDayScorer', () => {
 
     it('adds up percent per slot for unit percent', () => {
         const scorer = new ForecastDayScorer({
-            forecastType: 'battery-soc', unit: 'percent', timeZone: 'Europe/Berlin', scorerVersion: 'soc-1', leads: ['1h'],
+            forecastType: EnyoForecastAccuracyTypeEnum.BatterySoc,
+            unit: EnyoForecastScoreUnitEnum.Percent,
+            timeZone: 'Europe/Berlin',
+            scorerVersion: 'soc-1',
+            leads: [OneHour],
         });
         const base = at('2026-12-01T18:00:00+01:00');
         scorer.noteForecast('bat-1', slots(base, base + 2 * SLOT_MS, 60), at('2026-12-01T16:00:00+01:00'));
@@ -179,7 +211,7 @@ describe('ForecastDayScorer', () => {
         scorer.settle('bat-1', base + SLOT_MS, 72);
         const [score] = scorer.takeCompletedDays(at('2026-12-02T01:00:00+01:00'));
         expect(score).toMatchObject({
-            forecastType: 'battery-soc', unit: 'percent', slots: 2, forecastSum: 120, actualSum: 127, absErrorSum: 17,
+            forecastType: EnyoForecastAccuracyTypeEnum.BatterySoc, unit: EnyoForecastScoreUnitEnum.Percent, slots: 2, forecastSum: 120, actualSum: 127, absErrorSum: 17,
             maxOver: {value: 12}, maxUnder: {value: -5}, scorerVersion: 'soc-1',
         });
         expect(score?.hourlyErrorSum[18]).toBe(7);
@@ -187,7 +219,7 @@ describe('ForecastDayScorer', () => {
 
     describe('daylight saving time', () => {
         function scoreWholeDay(midnightIso: string, nextMidnightIso: string) {
-            const scorer = new ForecastDayScorer({...pvOptions, leads: ['day-ahead']});
+            const scorer = new ForecastDayScorer({...pvOptions, leads: [DayAhead]});
             const from = at(midnightIso);
             const until = at(nextMidnightIso);
             scorer.noteForecast(undefined, slots(from, until, 1000), from);
@@ -198,7 +230,7 @@ describe('ForecastDayScorer', () => {
         it('scores the 25-hour autumn day as one day with hour 2 counted twice', () => {
             const scores = scoreWholeDay('2026-10-25T00:00:00+02:00', '2026-10-26T00:00:00+01:00');
             expect(scores).toHaveLength(1);
-            expect(scores[0]?.dayLocal).toBe('2026-10-25');
+            expect(scores[0]?.day).toBe(20261025);
             expect(scores[0]?.slots).toBe(100);
             expect(scores[0]?.hourlyCount[2]).toBe(8);
             expect(scores[0]?.hourlyCount[3]).toBe(4);
@@ -208,7 +240,7 @@ describe('ForecastDayScorer', () => {
         it('scores the 23-hour spring day as one day without hour 2', () => {
             const scores = scoreWholeDay('2026-03-29T00:00:00+01:00', '2026-03-30T00:00:00+02:00');
             expect(scores).toHaveLength(1);
-            expect(scores[0]?.dayLocal).toBe('2026-03-29');
+            expect(scores[0]?.day).toBe(20260329);
             expect(scores[0]?.slots).toBe(92);
             expect(scores[0]?.hourlyCount[2]).toBe(0);
             expect(scores[0]?.hourlyCount[3]).toBe(4);
@@ -219,7 +251,7 @@ describe('ForecastDayScorer', () => {
         const noon = at('2026-12-01T12:00:00+01:00');
 
         function scorerWithOneSlot() {
-            const scorer = new ForecastDayScorer({...pvOptions, leads: ['day-ahead']});
+            const scorer = new ForecastDayScorer({...pvOptions, leads: [DayAhead]});
             scorer.noteForecast('inv-1', [{startMs: noon, value: 100}], at('2026-12-01T00:00:00+01:00'));
             scorer.settle('inv-1', noon, 100);
             return scorer;
@@ -239,7 +271,7 @@ describe('ForecastDayScorer', () => {
         });
 
         it('drops measurements for a day that was already returned', () => {
-            const scorer = new ForecastDayScorer({...pvOptions, leads: ['day-ahead']});
+            const scorer = new ForecastDayScorer({...pvOptions, leads: [DayAhead]});
             scorer.noteForecast('inv-1', slots(noon, noon + 2 * SLOT_MS, 100), at('2026-12-01T00:00:00+01:00'));
             scorer.settle('inv-1', noon, 100);
             expect(scorer.takeCompletedDays(at('2026-12-02T01:00:00+01:00'))).toHaveLength(1);
@@ -248,7 +280,7 @@ describe('ForecastDayScorer', () => {
         });
 
         it('keeps the current day and sorts series house-wide first', () => {
-            const scorer = new ForecastDayScorer({...pvOptions, leads: ['day-ahead']});
+            const scorer = new ForecastDayScorer({...pvOptions, leads: [DayAhead]});
             const nextNoon = noon + 24 * HOUR_MS;
             for (const series of ['b', undefined, 'a']) {
                 scorer.noteForecast(series, [{startMs: noon, value: 1}], at('2026-12-01T00:00:00+01:00'));
@@ -257,8 +289,8 @@ describe('ForecastDayScorer', () => {
                 scorer.settle(series, nextNoon, 1);
             }
             const scores = scorer.takeCompletedDays(at('2026-12-02T18:00:00+01:00'));
-            expect(scores.map((score) => [score.dayLocal, score.applianceId])).toEqual([
-                ['2026-12-01', undefined], ['2026-12-01', 'a'], ['2026-12-01', 'b'],
+            expect(scores.map((score) => [score.day, score.applianceId])).toEqual([
+                [20261201, undefined], [20261201, 'a'], [20261201, 'b'],
             ]);
             expect(scorer.takeCompletedDays(at('2026-12-03T01:00:00+01:00'))).toHaveLength(3);
         });
@@ -273,7 +305,7 @@ describe('ForecastDayScorer', () => {
 
     describe('toJSON / fromJSON', () => {
         const midnight = at('2026-12-01T00:00:00+01:00');
-        const options: ForecastDayScorerOptions = {...pvOptions, forecastType: 'home-consumption'};
+        const options: ForecastDayScorerOptions = {...pvOptions, forecastType: EnyoForecastAccuracyTypeEnum.HomeConsumption};
 
         function feed(scorer: ForecastDayScorer, fromSlot: number, untilSlot: number) {
             for (let index = fromSlot; index < untilSlot; index++) {
@@ -307,6 +339,17 @@ describe('ForecastDayScorer', () => {
             expect(restored.takeCompletedDays(nowMs)).toEqual(expected);
         });
 
+        it('persists days as YYYYMMDD numbers', () => {
+            const scorer = new ForecastDayScorer(options);
+            noteAll(scorer);
+            feed(scorer, 0, 10);
+            scorer.takeCompletedDays(at('2026-12-01T06:00:00+01:00'));
+            const persisted = JSON.parse(JSON.stringify(scorer.toJSON())) as {completedBefore: unknown; days: {day: unknown}[]};
+            expect(persisted.completedBefore).toBe(20261201);
+            expect(persisted.days.length).toBeGreaterThan(0);
+            for (const entry of persisted.days) expect(entry.day).toBe(20261201);
+        });
+
         it('remembers which days were already returned', () => {
             const scorer = new ForecastDayScorer(options);
             scorer.takeCompletedDays(at('2026-12-02T01:00:00+01:00'));
@@ -326,6 +369,11 @@ describe('ForecastDayScorer', () => {
             expect(ForecastDayScorer.fromJSON(options, undefined).toJSON()).toEqual(empty);
             expect(ForecastDayScorer.fromJSON(options, 'garbage').toJSON()).toEqual(empty);
             expect(ForecastDayScorer.fromJSON(options, {version: 99}).toJSON()).toEqual(empty);
+            // the earlier, unreleased format keyed days by 'YYYY-MM-DD' strings: treated as incompatible
+            const previousFormat = JSON.parse(JSON.stringify(persisted)) as {version: number; days: Record<string, unknown>[]};
+            previousFormat.version = 1;
+            previousFormat.days = previousFormat.days.map(({day, ...rest}) => ({...rest, dayLocal: '2026-12-01'}));
+            expect(ForecastDayScorer.fromJSON(options, previousFormat).toJSON()).toEqual(empty);
             expect(ForecastDayScorer.fromJSON({...options, timeZone: 'Europe/London'}, persisted).toJSON())
                 .toEqual(new ForecastDayScorer({...options, timeZone: 'Europe/London'}).toJSON());
             expect(ForecastDayScorer.fromJSON({...options, slotMinutes: 60}, persisted).toJSON())
