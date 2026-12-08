@@ -9,6 +9,18 @@ import {EnyoBatteryApplianceMetadata, EnyoBatteryFeature} from '../../types/enyo
 export const DEFAULT_BATTERY_CHARGE_NOW_TARGET_SOC_PERCENT = 100;
 
 /**
+ * Battery features that let an energy manager charge a battery on request. Any
+ * one of them is enough: a battery that can be charged from the grid can be
+ * charged now, and a {@link EnyoBatteryFeature.GridChargeFullPowerOnly} battery
+ * does exactly that, a full charge from the grid.
+ */
+export const BATTERY_CHARGE_NOW_FEATURES: readonly EnyoBatteryFeature[] = [
+    EnyoBatteryFeature.ManualCharge,
+    EnyoBatteryFeature.GridCharging,
+    EnyoBatteryFeature.GridChargeFullPowerOnly,
+];
+
+/**
  * Outcome of {@link validateBatteryChargeNowRequest}: whether an energy manager
  * should take a `RequestBatteryChargeNowV1` on, and the target it charges to.
  */
@@ -36,7 +48,7 @@ export interface BatteryChargeNowValidationResult {
  *    `maxDurationMinutes`, when given, is a finite positive number
  *    (**InvalidRequest**).
  * 2. The battery's metadata sets `controlAllowed: false`, or lists `features`
- *    without {@link EnyoBatteryFeature.ManualCharge} (**ControlNotAllowed**).
+ *    without any of {@link BATTERY_CHARGE_NOW_FEATURES} (**ControlNotAllowed**).
  *    A battery without a `features` list is not rejected, since the list is
  *    optional.
  * 3. The current SoC is at or above the effective target (**AlreadyAtTarget**).
@@ -69,9 +81,10 @@ export function validateBatteryChargeNowRequest(
     const effectiveTargetSocPercent = resolveBatteryChargeNowTargetSoc(targetSocPercent, metadata);
 
     if (metadata) {
-        const lacksManualCharge = metadata.features !== undefined
-            && !metadata.features.includes(EnyoBatteryFeature.ManualCharge);
-        if (metadata.controlAllowed === false || lacksManualCharge) {
+        const features = metadata.features;
+        const cannotChargeOnRequest = features !== undefined
+            && !BATTERY_CHARGE_NOW_FEATURES.some((feature) => features.includes(feature));
+        if (metadata.controlAllowed === false || cannotChargeOnRequest) {
             return reject(EnyoBatteryChargeNowStopReasonEnum.ControlNotAllowed, effectiveTargetSocPercent);
         }
     }

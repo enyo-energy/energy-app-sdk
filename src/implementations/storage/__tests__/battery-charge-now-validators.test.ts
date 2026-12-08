@@ -49,9 +49,19 @@ describe('validateBatteryChargeNowRequest', () => {
             .toBe(EnyoBatteryChargeNowStopReasonEnum.ControlNotAllowed);
     });
 
-    it('rejects when the features list lacks ManualCharge', () => {
-        expect(validateBatteryChargeNowRequest(request(), {features: [EnyoBatteryFeature.GridCharging]}).stopReason)
+    it('rejects when the features list has no charge feature', () => {
+        const features = [EnyoBatteryFeature.ChargeLimitation, EnyoBatteryFeature.DischargeLimitation];
+        expect(validateBatteryChargeNowRequest(request(), {features}).stopReason)
             .toBe(EnyoBatteryChargeNowStopReasonEnum.ControlNotAllowed);
+    });
+
+    it.each([
+        EnyoBatteryFeature.ManualCharge,
+        EnyoBatteryFeature.GridCharging,
+        EnyoBatteryFeature.GridChargeFullPowerOnly,
+    ])('accepts a battery that lists %s', (feature) => {
+        expect(validateBatteryChargeNowRequest(request(), {features: [EnyoBatteryFeature.ChargeLimitation, feature]}).state)
+            .toBe(Accepted);
     });
 
     it('accepts a battery without a features list', () => {
