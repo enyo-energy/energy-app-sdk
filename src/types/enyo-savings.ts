@@ -120,7 +120,10 @@ export interface EnyoSavingsCosts {
      * `referenceCost - optimizedCost` is the day's total saving (generation,
      * tariff and control), and {@link savings} remains the part that is the
      * energy management's alone. The reference tariff is an assumption of the
-     * calculator and travels in {@link EnyoDailySavingsReport.assumptions}.
+     * calculator and travels in {@link EnyoDailySavingsReport.assumptions} under
+     * the key `reference.consumptionPricePerKwh`: the reference consumption price
+     * per kWh in {@link currency}, as the time-weighted mean over the day's priced
+     * slots.
      *
      * Optional: absent in reports from calculators that predate it, and on a day
      * the calculator publishes no figure for.
