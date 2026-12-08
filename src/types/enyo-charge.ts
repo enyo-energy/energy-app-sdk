@@ -313,6 +313,64 @@ export interface EnyoCharge {
      * rises: the highest limit the car held itself to is what is recorded.
      */
     detectedVehicleCurrentLimitA?: number;
+    /**
+     * The **most recent** pause the wallbox answered by ending its OCPP
+     * transaction, while the charge itself stays open — see
+     * {@link EnyoChargeHeldPause}.
+     *
+     * Written by the charging app. Omitted when no pause of this session has
+     * ended a transaction; once set, it stays for the rest of the session.
+     * Each later pause that ends a transaction replaces it.
+     */
+    heldPause?: EnyoChargeHeldPause;
+}
+
+/**
+ * The most recent pause on an {@link EnyoCharge} that the wallbox answered
+ * by ending its OCPP transaction, while the charge stays open.
+ *
+ * Some wallboxes stop the transaction when charging is paused (current set to
+ * zero) and start a new one on resume. The charging app keeps both
+ * transactions in one charge:
+ *
+ * - **On pause** (StopTransaction for a transaction of the open charge): the
+ *   app sets {@link transactionId}, {@link meterStopWh} and
+ *   {@link pausedSinceIsoTimestamp}, replacing any earlier held pause.
+ * - **On resume** (StartTransaction): the app adds the new transaction's ID
+ *   to {@link EnyoCharge.additionalTransactionIds} via
+ *   `addTransactionIdToActiveCharge` and removes
+ *   {@link pausedSinceIsoTimestamp}. {@link transactionId} and
+ *   {@link meterStopWh} stay unchanged.
+ *
+ * So the charge is paused exactly while {@link pausedSinceIsoTimestamp} is
+ * set. A charge that has `heldPause` without it has resumed after a pause
+ * that ended a transaction.
+ *
+ * **Only the latest pause is kept.** That is enough to book energy, because
+ * OCPP 1.6 `meterStart`/`meterStop` are readings of the connector's energy
+ * register, which keeps counting across transactions. The session's energy is
+ * its final reading minus {@link EnyoCharge.meterStartValueWh}, without the
+ * stop readings of earlier pauses. The IDs of all the charge's transactions
+ * are in {@link EnyoCharge.transactionId} and
+ * {@link EnyoCharge.additionalTransactionIds}.
+ */
+export interface EnyoChargeHeldPause {
+    /**
+     * When the charge was paused, as an ISO 8601 timestamp. Set on pause;
+     * removed on resume.
+     */
+    pausedSinceIsoTimestamp?: string;
+    /**
+     * ID of the OCPP transaction the pause ended. Set on pause; stays after
+     * resume.
+     */
+    transactionId: string;
+    /**
+     * Closing meter reading of the transaction the pause ended, in **Watt
+     * hours**: the `meterStop` of its StopTransaction. Set on pause; stays
+     * after resume.
+     */
+    meterStopWh: number;
 }
 
 /**
