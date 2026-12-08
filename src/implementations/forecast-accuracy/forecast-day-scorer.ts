@@ -1,14 +1,16 @@
-import {
-    EnyoForecastAccuracyTypeEnum,
-    EnyoForecastLeadEnum,
-    EnyoForecastScoreUnitEnum,
+import {EnyoForecastAccuracyTypeEnum, EnyoForecastLeadEnum} from '../../types/enyo-forecast-accuracy.js';
+import type {
+    EnyoBatterySocForecastScore,
+    EnyoForecastDayScore,
+    EnyoForecastPowerExtreme,
+    EnyoForecastSocExtreme,
 } from '../../types/enyo-forecast-accuracy.js';
-import type {EnyoForecastDayScore, EnyoForecastExtreme} from '../../types/enyo-forecast-accuracy.js';
 import {getZonedDateParts} from '../pricing/price-schedule-resolver.js';
 
 /** All lead times a {@link ForecastDayScorer} can score, in their canonical order. */
 export const FORECAST_ACCURACY_LEADS: readonly EnyoForecastLeadEnum[] = [
     EnyoForecastLeadEnum.DayAhead,
+    EnyoForecastLeadEnum.TwentyFourHours,
     EnyoForecastLeadEnum.TwelveHours,
     EnyoForecastLeadEnum.SixHours,
     EnyoForecastLeadEnum.OneHour,
@@ -20,17 +22,16 @@ export const FORECAST_ACCURACY_LEADS: readonly EnyoForecastLeadEnum[] = [
  * {@link ForecastDayScorer.fromJSON} when restoring a persisted scorer.
  */
 export interface ForecastDayScorerOptions {
-    /** Which forecast the scorer scores; copied into every {@link EnyoForecastDayScore}. */
-    forecastType: EnyoForecastAccuracyTypeEnum;
     /**
-     * Unit of the scores.
+     * Which forecast the scorer scores; copied into every {@link EnyoForecastDayScore} and decides
+     * which block is filled and what the slot values mean:
      *
-     * - {@link EnyoForecastScoreUnitEnum.Wh}: slot values are mean power in W; sums are energy
-     *   in Wh (W × slot hours), the extremes stay in W.
-     * - {@link EnyoForecastScoreUnitEnum.Percent}: slot values are percent (e.g. a state of
-     *   charge); sums add up the percent values per slot, the extremes are percentage points.
+     * - PV production, home and heat-pump consumption: slot values are mean power in W; the block
+     *   reports energy in kWh (W × slot hours) and the largest deviations in kW.
+     * - Battery SoC: slot values are percent; the block reports means over the scored slots in
+     *   percent and deviations in percentage points.
      */
-    unit: EnyoForecastScoreUnitEnum;
+    forecastType: EnyoForecastAccuracyTypeEnum;
     /** IANA time zone of the site, e.g. `'Europe/Berlin'`. Defines the scores' `day` and the 24 hour buckets. */
     timeZone: string;
     /** Version of the app's scoring logic; copied into every score. */
@@ -45,7 +46,7 @@ export interface ForecastDayScorerOptions {
 export interface ForecastDayScorerSlot {
     /** Start of the slot, ms since epoch. */
     startMs: number;
-    /** Forecast value of the slot: mean power in W for unit `Wh`, percent for unit `percent`. */
+    /** Forecast value of the slot: mean power in W for energy forecasts, percent for the battery SoC. */
     value: number;
 }
 
@@ -64,7 +65,10 @@ interface RunningExtreme {
     atMs: number;
 }
 
-/** One lane's running score for one series and local day. */
+/**
+ * One lane's running score for one series and local day, in base units: energy forecasts in Wh
+ * (extremes in W), the battery SoC as percent summed per slot (extremes in percentage points).
+ */
 interface LaneAccumulator {
     slots: number;
     forecastSum: number;
@@ -86,7 +90,6 @@ type DayNumber = number;
 interface PersistedForecastDayScorer {
     version: number;
     forecastType: string;
-    unit: string;
     timeZone: string;
     slotMinutes: number;
     completedBefore?: DayNumber;
@@ -104,6 +107,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 /** How far ahead of the slot start a forecast must have been issued to count for a lead (day-ahead has its own rule). */
 const LEAD_MS: Record<EnyoForecastLeadEnum, number> = {
     [EnyoForecastLeadEnum.DayAhead]: 0,
+    [EnyoForecastLeadEnum.TwentyFourHours]: 24 * HOUR_MS,
     [EnyoForecastLeadEnum.TwelveHours]: 12 * HOUR_MS,
     [EnyoForecastLeadEnum.SixHours]: 6 * HOUR_MS,
     [EnyoForecastLeadEnum.OneHour]: HOUR_MS,
@@ -111,7 +115,7 @@ const LEAD_MS: Record<EnyoForecastLeadEnum, number> = {
 };
 /** Slots further ahead of the issue time than this are ignored; bounds memory against unbounded forecasts. */
 const MAX_HORIZON_MS = 8 * 24 * HOUR_MS;
-/** A day-ahead slot lies on the issue's local day, so never more than 25 h (a DST day) ahead. */
+/** Day-ahead takes the forecast held at the slot's local midnight, so never more than 25 h (a DST day) ahead. */
 const MAX_DAY_AHEAD_MS = 25 * HOUR_MS;
 /** A parked forecast that never got a measurement (a missed reading, a restart) is dropped after this. */
 const PARKED_RETENTION_MS = 48 * HOUR_MS;
@@ -131,6 +135,11 @@ function isDayNumber(value: unknown): value is DayNumber {
     return month >= 1 && month <= 12 && day >= 1 && day <= 31;
 }
 
+/** Rounds to six decimals, so unit conversions do not leak float noise like `0.30000000000000004` into the scores. */
+function round6(value: number): number {
+    return Math.round(value * 1e6) / 1e6;
+}
+
 /** Ascending numeric order, for `Array.prototype.sort`. */
 const ascending = (a: number, b: number): number => a - b;
 
@@ -143,9 +152,10 @@ const ascending = (a: number, b: number): number => a - b;
  *
  * 1. Every time the app computes a forecast it calls {@link noteForecast}. The scorer *parks* the
  *    value each lead time scores for each slot:
- *    - `day-ahead`: the first forecast the slot got on its own local day (normally the one in
- *      force at midnight). First parking wins, later forecasts do not replace it.
- *    - `12h` / `6h` / `1h` / `15min`: the forecast in force when the slot was that far ahead,
+ *    - `day-ahead`: the forecast in force when the slot's local day began, i.e. the newest forecast
+ *      issued before that midnight (this covers the 00:00 slot too). Only if there was none does the
+ *      first forecast issued on the day stand in.
+ *    - `24h` / `12h` / `6h` / `1h` / `15min`: the forecast in force when the slot was that far ahead,
  *      i.e. the newest forecast issued at least that long before the slot started.
  * 2. Once a slot has been measured the app calls {@link settle}. The parked forecasts of that slot
  *    are compared with the measurement and folded into the slot's local day. A slot the app judges
@@ -161,7 +171,6 @@ const ascending = (a: number, b: number): number => a - b;
  * ```typescript
  * const options: ForecastDayScorerOptions = {
  *     forecastType: EnyoForecastAccuracyTypeEnum.PvProduction,
- *     unit: EnyoForecastScoreUnitEnum.Wh,
  *     timeZone: 'Europe/Berlin',
  *     scorerVersion: '1',
  * };
@@ -181,7 +190,8 @@ const ascending = (a: number, b: number): number => a - b;
  */
 export class ForecastDayScorer {
     private readonly forecastType: EnyoForecastAccuracyTypeEnum;
-    private readonly unit: EnyoForecastScoreUnitEnum;
+    /** Energy forecasts get W→Wh sums; the battery SoC sums percent per slot. */
+    private readonly isEnergy: boolean;
     private readonly timeZone: string;
     private readonly scorerVersion: string;
     private readonly slotMinutes: number;
@@ -198,7 +208,7 @@ export class ForecastDayScorer {
     /**
      * Creates an empty scorer.
      *
-     * @param options - What is scored, in which unit and time zone. See {@link ForecastDayScorerOptions}.
+     * @param options - What is scored and in which time zone. See {@link ForecastDayScorerOptions}.
      * @throws {RangeError} If `timeZone` is not a valid IANA identifier, `slotMinutes` is not a
      *   positive number of minutes or `leads` contains an unknown lead.
      */
@@ -217,7 +227,7 @@ export class ForecastDayScorer {
         getZonedDateParts(new Date(0), options.timeZone);
 
         this.forecastType = options.forecastType;
-        this.unit = options.unit;
+        this.isEnergy = options.forecastType !== EnyoForecastAccuracyTypeEnum.BatterySoc;
         this.timeZone = options.timeZone;
         this.scorerVersion = options.scorerVersion;
         this.slotMinutes = slotMinutes;
@@ -232,7 +242,7 @@ export class ForecastDayScorer {
      * values that are not finite numbers, are ignored. Slot starts are aligned down to the slot grid.
      *
      * @param seriesKey - The appliance the forecast belongs to, or `undefined` for a house-wide forecast.
-     * @param slots - The forecast slots; values in W (unit `Wh`) or percent (unit `percent`).
+     * @param slots - The forecast slots; values in W (energy forecasts) or percent (battery SoC).
      * @param issuedAtMs - When the forecast was computed, ms since epoch.
      */
     noteForecast(seriesKey: string | undefined, slots: ReadonlyArray<ForecastDayScorerSlot>, issuedAtMs: number): void {
@@ -245,9 +255,7 @@ export class ForecastDayScorer {
             if (aheadMs < 0 || aheadMs > MAX_HORIZON_MS) continue;
             for (const lead of this.leads) {
                 if (lead === EnyoForecastLeadEnum.DayAhead) {
-                    if (aheadMs <= MAX_DAY_AHEAD_MS && this.dayOf(startMs) === issueDay) {
-                        this.park(seriesKey, startMs, lead, slot.value, issuedAtMs, 'first');
-                    }
+                    if (aheadMs <= MAX_DAY_AHEAD_MS) this.parkDayAhead(seriesKey, startMs, slot.value, issuedAtMs, issueDay);
                 } else if (aheadMs >= LEAD_MS[lead]) {
                     this.park(seriesKey, startMs, lead, slot.value, issuedAtMs, 'latest');
                 }
@@ -262,7 +270,7 @@ export class ForecastDayScorer {
      *
      * @param seriesKey - The series the measurement belongs to, as passed to {@link noteForecast}.
      * @param slotStartMs - Start of the measured slot, ms since epoch (aligned down to the slot grid).
-     * @param actual - The measured value: mean power in W over the slot (unit `Wh`) or percent (unit `percent`).
+     * @param actual - The measured value: mean power in W over the slot (energy forecasts) or percent (battery SoC).
      * @param informative - `false` when the slot cannot judge the forecast (e.g. curtailed or clipped
      *   PV, a sensor outage); the slot is then dropped from every lane. Defaults to `true`.
      */
@@ -293,7 +301,7 @@ export class ForecastDayScorer {
      * returned are dropped. Days without any scored slot produce no score.
      *
      * The result is sorted by day, then series (house-wide first), then lead in the order of
-     * {@link FORECAST_ACCURACY_LEADS} (`day-ahead`, `12h`, `6h`, `1h`, `15min`).
+     * {@link FORECAST_ACCURACY_LEADS} (`day-ahead`, `24h`, `12h`, `6h`, `1h`, `15min`).
      *
      * @param nowMs - The current time, ms since epoch.
      * @returns The scores ready for `useForecastAccuracy().publishDayScores()`; empty when no day completed.
@@ -331,7 +339,6 @@ export class ForecastDayScorer {
         const persisted: PersistedForecastDayScorer = {
             version: PERSISTED_VERSION,
             forecastType: this.forecastType,
-            unit: this.unit,
             timeZone: this.timeZone,
             slotMinutes: this.slotMinutes,
             ...(this.completedBefore !== undefined ? {completedBefore: this.completedBefore} : {}),
@@ -365,7 +372,7 @@ export class ForecastDayScorer {
     /**
      * Restores a scorer persisted with {@link toJSON}. Anything that cannot be read — no state
      * yet (`undefined`/`null`), a corrupt or foreign object, state written with a different
-     * forecast type, unit, time zone or slot length, or state of an older persisted format —
+     * forecast type, time zone or slot length, or state of an older persisted format —
      * yields an empty scorer instead of an error, so a scorer can always be restored on start.
      *
      * @param options - The scorer's options; they win over what was persisted.
@@ -378,7 +385,6 @@ export class ForecastDayScorer {
         if (!ForecastDayScorer.isRecord(json)) return scorer;
         if (json.version !== PERSISTED_VERSION
             || json.forecastType !== scorer.forecastType
-            || json.unit !== scorer.unit
             || json.timeZone !== scorer.timeZone
             || json.slotMinutes !== scorer.slotMinutes) {
             return scorer;
@@ -418,14 +424,36 @@ export class ForecastDayScorer {
         return scorer;
     }
 
-    /** Parks one lane's forecast for a slot. `'first'` keeps the earliest issue, `'latest'` the newest. */
+    /**
+     * Day-ahead is the forecast in force when the slot's local day began: the newest forecast issued
+     * before that midnight. Only when there was none (the series started during the day) does the
+     * first forecast issued on the day stand in. So the 00:00 slot is covered like every other slot,
+     * and day-ahead is never closer to the slot than the forecast held at midnight.
+     */
+    private parkDayAhead(seriesKey: SeriesKey, startMs: number, value: number, issuedAtMs: number, issueDay: DayNumber): void {
+        const slotDay = this.dayOf(startMs);
+        if (issueDay > slotDay) return;
+        const beforeMidnight = issueDay < slotDay;
+        const held = this.parked.get(seriesKey)?.get(startMs)?.[EnyoForecastLeadEnum.DayAhead];
+        if (held !== undefined) {
+            const heldBeforeMidnight = this.dayOf(held.issuedAtMs) < slotDay;
+            if (heldBeforeMidnight && !beforeMidnight) return;
+            if (heldBeforeMidnight === beforeMidnight) {
+                // Before midnight the newest wins; on the day itself the first one does.
+                if (beforeMidnight ? issuedAtMs <= held.issuedAtMs : issuedAtMs >= held.issuedAtMs) return;
+            }
+        }
+        this.park(seriesKey, startMs, EnyoForecastLeadEnum.DayAhead, value, issuedAtMs, 'replace');
+    }
+
+    /** Parks one lane's forecast for a slot. `'first'` keeps the earliest issue, `'latest'` the newest, `'replace'` always overwrites. */
     private park(
         seriesKey: SeriesKey,
         startMs: number,
         lead: EnyoForecastLeadEnum,
         value: number,
         issuedAtMs: number,
-        keep: 'first' | 'latest',
+        keep: 'first' | 'latest' | 'replace',
     ): void {
         let bySlot = this.parked.get(seriesKey);
         if (bySlot === undefined) {
@@ -438,14 +466,14 @@ export class ForecastDayScorer {
             bySlot.set(startMs, slot);
         }
         const held = slot[lead];
-        const replace = held === undefined
+        const replace = held === undefined || keep === 'replace'
             || (keep === 'first' ? issuedAtMs < held.issuedAtMs : issuedAtMs > held.issuedAtMs);
         if (replace) slot[lead] = {value, issuedAtMs};
     }
 
     /** Adds one measured slot to a lane's running score. */
     private fold(lane: LaneAccumulator, startMs: number, hour: number, forecast: number, actual: number): void {
-        const factor = this.unit === EnyoForecastScoreUnitEnum.Wh ? this.slotMinutes / 60 : 1;
+        const factor = this.isEnergy ? this.slotMinutes / 60 : 1;
         const error = actual - forecast;
         lane.slots++;
         lane.forecastSum += forecast * factor;
@@ -506,21 +534,78 @@ export class ForecastDayScorer {
     }
 
     private toScore(day: DayNumber, seriesKey: SeriesKey, lead: EnyoForecastLeadEnum, lane: LaneAccumulator): EnyoForecastDayScore {
-        return {
+        const score: EnyoForecastDayScore = {
             forecastType: this.forecastType,
             ...(seriesKey !== undefined ? {applianceId: seriesKey} : {}),
             day,
             lead,
-            unit: this.unit,
-            slots: lane.slots,
-            forecastSum: lane.forecastSum,
-            actualSum: lane.actualSum,
-            absErrorSum: lane.absErrorSum,
-            ...(lane.maxOver !== undefined ? {maxOver: ForecastDayScorer.toExtreme(lane.maxOver)} : {}),
-            ...(lane.maxUnder !== undefined ? {maxUnder: ForecastDayScorer.toExtreme(lane.maxUnder)} : {}),
-            hourlyErrorSum: [...lane.hourlyErrorSum],
-            hourlyCount: [...lane.hourlyCount],
+            scoredSlots: lane.slots,
+            hourlyScoredSlots: [...lane.hourlyCount],
             scorerVersion: this.scorerVersion,
+        };
+        switch (this.forecastType) {
+            case EnyoForecastAccuracyTypeEnum.PvProduction: {
+                const energy = ForecastDayScorer.toEnergy(lane);
+                score.pvForecast = {
+                    forecastedPvProductionKwh: energy.forecastKwh,
+                    actualPvProductionKwh: energy.actualKwh,
+                    ...energy.rest,
+                };
+                break;
+            }
+            case EnyoForecastAccuracyTypeEnum.HomeConsumption: {
+                const energy = ForecastDayScorer.toEnergy(lane);
+                score.homeConsumptionForecast = {
+                    forecastedHomeConsumptionKwh: energy.forecastKwh,
+                    actualHomeConsumptionKwh: energy.actualKwh,
+                    ...energy.rest,
+                };
+                break;
+            }
+            case EnyoForecastAccuracyTypeEnum.HeatpumpConsumption: {
+                const energy = ForecastDayScorer.toEnergy(lane);
+                score.heatpumpConsumptionForecast = {
+                    forecastedHeatpumpConsumptionKwh: energy.forecastKwh,
+                    actualHeatpumpConsumptionKwh: energy.actualKwh,
+                    ...energy.rest,
+                };
+                break;
+            }
+            case EnyoForecastAccuracyTypeEnum.BatterySoc:
+                score.batterySocForecast = ForecastDayScorer.toSoc(lane);
+                break;
+        }
+        return score;
+    }
+
+    /** An energy lane (Wh, extremes in W) in the units of the score blocks: kWh and kW. */
+    private static toEnergy(lane: LaneAccumulator) {
+        const kilo = (value: number): number => round6(value / 1000);
+        const extreme = (held: RunningExtreme): EnyoForecastPowerExtreme =>
+            ({deviationKw: kilo(held.value), atIso: new Date(held.atMs).toISOString()});
+        return {
+            forecastKwh: kilo(lane.forecastSum),
+            actualKwh: kilo(lane.actualSum),
+            rest: {
+                absoluteErrorKwh: kilo(lane.absErrorSum),
+                ...(lane.maxOver !== undefined ? {largestOverForecast: extreme(lane.maxOver)} : {}),
+                ...(lane.maxUnder !== undefined ? {largestUnderForecast: extreme(lane.maxUnder)} : {}),
+                hourlyErrorKwh: lane.hourlyErrorSum.map(kilo),
+            },
+        };
+    }
+
+    /** A state-of-charge lane (percent summed per slot) as means over the scored slots. */
+    private static toSoc(lane: LaneAccumulator): EnyoBatterySocForecastScore {
+        const extreme = (held: RunningExtreme): EnyoForecastSocExtreme =>
+            ({deviationPercentPoints: round6(held.value), atIso: new Date(held.atMs).toISOString()});
+        return {
+            plannedSocPercent: round6(lane.forecastSum / lane.slots),
+            actualSocPercent: round6(lane.actualSum / lane.slots),
+            meanAbsoluteErrorPercentPoints: round6(lane.absErrorSum / lane.slots),
+            ...(lane.maxOver !== undefined ? {largestOverForecast: extreme(lane.maxOver)} : {}),
+            ...(lane.maxUnder !== undefined ? {largestUnderForecast: extreme(lane.maxUnder)} : {}),
+            hourlyErrorPercentPoints: lane.hourlyErrorSum.map(round6),
         };
     }
 
@@ -544,10 +629,6 @@ export class ForecastDayScorer {
         if (held === undefined) return true;
         const delta = (value - held.value) * direction;
         return delta > 0 || (delta === 0 && atMs < held.atMs);
-    }
-
-    private static toExtreme(extreme: RunningExtreme): EnyoForecastExtreme {
-        return {value: extreme.value, atIso: new Date(extreme.atMs).toISOString()};
     }
 
     /** House-wide (`undefined`) first, then appliance ids in ascending order. */

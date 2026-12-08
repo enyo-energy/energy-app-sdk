@@ -9,20 +9,22 @@
 
 /** The forecasts whose accuracy an energy app can report. */
 export enum EnyoForecastAccuracyTypeEnum {
-    /** PV production per inverter, unit {@link EnyoForecastScoreUnitEnum.Wh}. */
+    /** PV production per inverter, scored in {@link EnyoForecastDayScore.pvForecast}. */
     PvProduction = 'pv-production',
-    /** Household base load without managed appliances, house-wide, unit {@link EnyoForecastScoreUnitEnum.Wh}. */
+    /** Household base load without managed appliances, house-wide, scored in {@link EnyoForecastDayScore.homeConsumptionForecast}. */
     HomeConsumption = 'home-consumption',
-    /** Electrical consumption per heat pump, unit {@link EnyoForecastScoreUnitEnum.Wh}. */
+    /** Electrical consumption per heat pump, scored in {@link EnyoForecastDayScore.heatpumpConsumptionForecast}. */
     HeatpumpConsumption = 'heatpump-consumption',
-    /** Planned against measured state of charge per battery, unit {@link EnyoForecastScoreUnitEnum.Percent}. */
+    /** Planned against measured state of charge per battery, scored in {@link EnyoForecastDayScore.batterySocForecast}. */
     BatterySoc = 'battery-soc',
 }
 
 /** How far ahead of a slot the scored forecast was made. */
 export enum EnyoForecastLeadEnum {
-    /** The first forecast the slot had on its own local day (normally the one in force at midnight). */
+    /** The forecast in force when the slot's local day began (the newest one issued before that midnight), i.e. the forecast for the whole next day 00:00–23:59. */
     DayAhead = 'day-ahead',
+    /** The forecast in force when the slot was 24 hours ahead (rolling, unlike day-ahead). */
+    TwentyFourHours = '24h',
     /** The forecast in force when the slot was twelve hours ahead. */
     TwelveHours = '12h',
     /** The forecast in force when the slot was six hours ahead. */
@@ -33,30 +35,97 @@ export enum EnyoForecastLeadEnum {
     FifteenMinutes = '15min',
 }
 
-/** The unit of {@link EnyoForecastDayScore} sums. */
-export enum EnyoForecastScoreUnitEnum {
-    /** Energy forecasts: slot values are mean power in W, sums are watt-hours. */
-    Wh = 'Wh',
-    /** A state of charge: slot values and sums are percent. */
-    Percent = 'percent',
-}
-
 /**
- * The largest deviation of one day in one direction.
- *
- * `value` is actual minus forecast, signed: positive when more happened than forecast.
- * For energy forecasts it is the slot's mean power in watts, for `battery-soc` percentage points.
+ * The largest deviation of one day in one direction for an energy forecast: the slot's mean power,
+ * actual minus forecast, signed (positive when more happened than forecast).
  */
-export interface EnyoForecastExtreme {
-    /** Actual minus forecast, signed. W for energy forecasts, percentage points for `battery-soc`. */
-    value: number;
+export interface EnyoForecastPowerExtreme {
+    /** Actual minus forecast in kW, signed. */
+    deviationKw: number;
     /** Start of the slot the deviation happened in, ISO 8601. */
     atIso: string;
 }
 
-/** One day of one forecast series at one lead time, scored against what was measured. */
+/** The largest deviation of one day in one direction for a state-of-charge forecast. */
+export interface EnyoForecastSocExtreme {
+    /** Actual minus planned state of charge in percentage points, signed. */
+    deviationPercentPoints: number;
+    /** Start of the slot the deviation happened in, ISO 8601. */
+    atIso: string;
+}
+
+/** One day of the PV production forecast of one inverter. */
+export interface EnyoPvForecastScore {
+    /** Forecast PV production over the scored slots, kWh. */
+    forecastedPvProductionKwh: number;
+    /** Measured PV production over the scored slots, kWh. */
+    actualPvProductionKwh: number;
+    /** Sum of the absolute deviations per slot, kWh. */
+    absoluteErrorKwh: number;
+    /** The slot where production exceeded the forecast the most; omitted when none did. */
+    largestOverForecast?: EnyoForecastPowerExtreme;
+    /** The slot where production fell short of the forecast the most; omitted when none did. */
+    largestUnderForecast?: EnyoForecastPowerExtreme;
+    /** 24 values, one per local hour: summed signed deviation (actual − forecast) of the scored slots starting in that hour, kWh. */
+    hourlyErrorKwh: number[];
+}
+
+/** One day of the household base-load forecast (managed appliances excluded), house-wide. */
+export interface EnyoHomeConsumptionForecastScore {
+    /** Forecast base load over the scored slots, kWh. */
+    forecastedHomeConsumptionKwh: number;
+    /** Measured base load over the scored slots, kWh. */
+    actualHomeConsumptionKwh: number;
+    /** Sum of the absolute deviations per slot, kWh. */
+    absoluteErrorKwh: number;
+    /** The slot where consumption exceeded the forecast the most; omitted when none did. */
+    largestOverForecast?: EnyoForecastPowerExtreme;
+    /** The slot where consumption fell short of the forecast the most; omitted when none did. */
+    largestUnderForecast?: EnyoForecastPowerExtreme;
+    /** 24 values, one per local hour: summed signed deviation (actual − forecast), kWh. */
+    hourlyErrorKwh: number[];
+}
+
+/** One day of the electrical consumption forecast of one heat pump. */
+export interface EnyoHeatpumpConsumptionForecastScore {
+    /** Forecast electrical consumption over the scored slots, kWh. */
+    forecastedHeatpumpConsumptionKwh: number;
+    /** Measured electrical consumption over the scored slots, kWh. */
+    actualHeatpumpConsumptionKwh: number;
+    /** Sum of the absolute deviations per slot, kWh. */
+    absoluteErrorKwh: number;
+    /** The slot where consumption exceeded the forecast the most; omitted when none did. */
+    largestOverForecast?: EnyoForecastPowerExtreme;
+    /** The slot where consumption fell short of the forecast the most; omitted when none did. */
+    largestUnderForecast?: EnyoForecastPowerExtreme;
+    /** 24 values, one per local hour: summed signed deviation (actual − forecast), kWh. */
+    hourlyErrorKwh: number[];
+}
+
+/** One day of the planned state of charge of one battery against the measured one. */
+export interface EnyoBatterySocForecastScore {
+    /** Mean planned state of charge over the scored slots, percent. */
+    plannedSocPercent: number;
+    /** Mean measured state of charge over the scored slots, percent. */
+    actualSocPercent: number;
+    /** Mean absolute deviation per scored slot, percentage points. */
+    meanAbsoluteErrorPercentPoints: number;
+    /** The slot where the state of charge was highest above plan; omitted when none was. */
+    largestOverForecast?: EnyoForecastSocExtreme;
+    /** The slot where the state of charge was lowest below plan; omitted when none was. */
+    largestUnderForecast?: EnyoForecastSocExtreme;
+    /** 24 values, one per local hour: summed signed deviation (actual − planned) of the scored slots starting in that hour, percentage points. */
+    hourlyErrorPercentPoints: number[];
+}
+
+/**
+ * One day of one forecast series at one lead time, scored against what was measured.
+ *
+ * Exactly one of the forecast blocks is set: the one that matches `forecastType`
+ * (`pvForecast` for {@link EnyoForecastAccuracyTypeEnum.PvProduction}, and so on).
+ */
 export interface EnyoForecastDayScore {
-    /** Which forecast is scored. */
+    /** Which forecast is scored; names the block that is set. */
     forecastType: EnyoForecastAccuracyTypeEnum;
     /** The appliance the series belongs to; omitted for a house-wide series. */
     applianceId?: string;
@@ -64,27 +133,18 @@ export interface EnyoForecastDayScore {
     day: number;
     /** How far ahead the scored forecast was made. */
     lead: EnyoForecastLeadEnum;
-    /** Unit of `forecastSum`, `actualSum` and `absErrorSum`. */
-    unit: EnyoForecastScoreUnitEnum;
     /** Number of scored slots. Slots the app judged not meaningful are not counted. */
-    slots: number;
-    /** Sum of the forecast over the scored slots (Wh, or percent summed per slot). */
-    forecastSum: number;
-    /** Sum of the measured values over the scored slots (Wh, or percent summed per slot). */
-    actualSum: number;
-    /** Sum of the absolute deviations over the scored slots (Wh, or percentage points summed per slot). */
-    absErrorSum: number;
-    /** The slot where the measurement exceeded the forecast the most; omitted when none did. */
-    maxOver?: EnyoForecastExtreme;
-    /** The slot where the measurement fell short of the forecast the most; omitted when none did. */
-    maxUnder?: EnyoForecastExtreme;
-    /**
-     * 24 values, one per local hour of the day: the summed signed deviation (actual minus forecast)
-     * of the scored slots starting in that hour, in the unit of the sums.
-     */
-    hourlyErrorSum: number[];
+    scoredSlots: number;
     /** 24 values, one per local hour of the day: how many scored slots started in that hour. */
-    hourlyCount: number[];
+    hourlyScoredSlots: number[];
+    /** Set for {@link EnyoForecastAccuracyTypeEnum.PvProduction}. */
+    pvForecast?: EnyoPvForecastScore;
+    /** Set for {@link EnyoForecastAccuracyTypeEnum.HomeConsumption}. */
+    homeConsumptionForecast?: EnyoHomeConsumptionForecastScore;
+    /** Set for {@link EnyoForecastAccuracyTypeEnum.HeatpumpConsumption}. */
+    heatpumpConsumptionForecast?: EnyoHeatpumpConsumptionForecastScore;
+    /** Set for {@link EnyoForecastAccuracyTypeEnum.BatterySoc}. */
+    batterySocForecast?: EnyoBatterySocForecastScore;
     /** Version of the scoring logic, so a change in how scores are made can be told apart from a change in forecast quality. */
     scorerVersion: string;
 }

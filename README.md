@@ -2575,25 +2575,24 @@ diag.energyManagerDiagnostics(
 
 Report how well your forecasts matched what was measured. enyo evaluates the scores across the whole fleet ("Flotten-Monitoring"), so a forecast that drifts shows up before customers notice. Your app scores its own forecasts because only it knows which slots are meaningful — a curtailed PV slot, for example, cannot judge a PV forecast.
 
-- **`publishDayScores(scores)`** takes one `EnyoForecastDayScore` per forecast type, series (`applianceId`, omitted for a house-wide series), local day (`day`, a number `YYYYMMDD` in the site's time zone, e.g. `20261204`) and lead time (`EnyoForecastLeadEnum`: `DayAhead`, `TwelveHours`, `SixHours`, `OneHour`, `FifteenMinutes`). Publishing the same series, day and lead again replaces the earlier score, so re-sending after a restart is safe.
+- **`publishDayScores(scores)`** takes one `EnyoForecastDayScore` per forecast type, series (`applianceId`, omitted for a house-wide series), local day (`day`, a number `YYYYMMDD` in the site's time zone, e.g. `20261204`) and lead time (`EnyoForecastLeadEnum`: `DayAhead`, `TwentyFourHours`, `TwelveHours`, `SixHours`, `OneHour`, `FifteenMinutes`). Each score carries exactly one block, the one matching its `forecastType`, with readable names and units: `pvForecast` (`forecastedPvProductionKwh`, `actualPvProductionKwh`, …), `homeConsumptionForecast`, `heatpumpConsumptionForecast` (kWh, largest deviations in kW) or `batterySocForecast` (`plannedSocPercent`, `actualSocPercent` as means, deviations in percentage points). Publishing the same series, day and lead again replaces the earlier score, so re-sending after a restart is safe.
 - **`publishHeatingCurveDays(days)`** takes the daily report of a heating-curve optimisation, one `EnyoHeatingCurveDay` per heating circuit and local day.
 - **Safe on every platform.** On a platform that does not offer this package yet, `useForecastAccuracy()` returns a `NoOpForecastAccuracy` whose methods do nothing (a warning is logged once), so you need no version check.
 
 Build the scores with **`ForecastDayScorer`** from the forecasts and measurements you already have:
 
-1. **`noteForecast(seriesKey, slots, issuedAtMs)`** every time a forecast is computed. The scorer parks per lead time the value it will be judged on: `DayAhead` (`'day-ahead'`) is the first forecast the slot got on its own local day (first parking wins); `TwelveHours` / `SixHours` / `OneHour` / `FifteenMinutes` (`'12h'` / `'6h'` / `'1h'` / `'15min'`) is the forecast in force when the slot was that far ahead, i.e. the newest one issued at least that long before the slot started. Slot values are mean power in W (`EnyoForecastScoreUnitEnum.Wh`) or percent (`EnyoForecastScoreUnitEnum.Percent`).
+1. **`noteForecast(seriesKey, slots, issuedAtMs)`** every time a forecast is computed. The scorer parks per lead time the value it will be judged on: `DayAhead` (`'day-ahead'`) is the forecast in force when the slot's local day began, i.e. the newest one issued before that midnight (only if there was none, the first forecast issued on the day); `TwentyFourHours` / `TwelveHours` / `SixHours` / `OneHour` / `FifteenMinutes` (`'24h'` / `'12h'` / `'6h'` / `'1h'` / `'15min'`) is the forecast in force when the slot was that far ahead, i.e. the newest one issued at least that long before the slot started — so `24h` is rolling, while `day-ahead` always means the forecast for the whole next day 00:00–23:59. Slot values are mean power in W for PV, home and heat-pump consumption, and percent for the battery SoC.
 2. **`settle(seriesKey, slotStartMs, actual, informative?)`** once a slot was measured. Pass `informative = false` for slots that cannot judge the forecast (curtailed, clipped, sensor outage) — they are dropped from every lane, so all lead times are compared on the same slots. Each slot is scored once.
-3. **`takeCompletedDays(nowMs)`** e.g. hourly. It returns every local day that is over (one slot after local midnight) exactly once and then forgets it. Per score you get the sums (`forecastSum`, `actualSum`, `absErrorSum` — Wh as W × slot hours, or percent summed per slot), the largest signed deviation each way (`maxOver` / `maxUnder`, actual − forecast in W or percentage points) and 24 local hour buckets (`hourlyErrorSum`, `hourlyCount`). Days with 23 or 25 hours are handled.
-4. **`toJSON()` / `ForecastDayScorer.fromJSON(options, json)`** to persist the scorer, e.g. with `useStorage()`. `fromJSON` returns an empty scorer for missing, corrupt or incompatible state (other forecast type, unit, time zone or slot length), so you can always restore on start.
+3. **`takeCompletedDays(nowMs)`** e.g. hourly. It returns every local day that is over (one slot after local midnight) exactly once and then forgets it. Per score you get `scoredSlots` and `hourlyScoredSlots` (24 local hours) plus the block of the forecast type: forecast and actual (kWh as W × slot hours, or the mean SoC in percent), the absolute error, the largest signed deviation each way (`largestOverForecast` / `largestUnderForecast`, actual − forecast in kW or percentage points) and the signed error per local hour (`hourlyErrorKwh` / `hourlyErrorPercentPoints`). Days with 23 or 25 hours are handled.
+4. **`toJSON()` / `ForecastDayScorer.fromJSON(options, json)`** to persist the scorer, e.g. with `useStorage()`. `fromJSON` returns an empty scorer for missing, corrupt or incompatible state (other forecast type, time zone or slot length), so you can always restore on start.
 
 ```typescript
 const options: ForecastDayScorerOptions = {
-    forecastType: EnyoForecastAccuracyTypeEnum.PvProduction,
-    unit: EnyoForecastScoreUnitEnum.Wh,  // slot values in W, sums in Wh
+    forecastType: EnyoForecastAccuracyTypeEnum.PvProduction,  // slot values in W, fills `pvForecast` in kWh
     timeZone: 'Europe/Berlin',           // the site's IANA zone — defines `day` and the hour buckets
     scorerVersion: '1.0.0',              // bump when your scoring logic changes
     // slotMinutes: 15 (default)
-    // leads: all five by default (FORECAST_ACCURACY_LEADS); score fewer with e.g.
+    // leads: all six by default (FORECAST_ACCURACY_LEADS); score fewer with e.g.
     // leads: [EnyoForecastLeadEnum.DayAhead, EnyoForecastLeadEnum.OneHour],
 };
 const storage = energyApp.useStorage();

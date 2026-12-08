@@ -5,7 +5,6 @@ import type {EnergyAppForecastAccuracy} from '../../../packages/energy-app-forec
 import {
     EnyoForecastAccuracyTypeEnum,
     EnyoForecastLeadEnum,
-    EnyoForecastScoreUnitEnum,
 } from '../../../types/enyo-forecast-accuracy.js';
 
 function setRuntime(runtime: Record<string, unknown>): void {
@@ -41,10 +40,13 @@ describe('EnergyApp.useForecastAccuracy', () => {
             forecastType: EnyoForecastAccuracyTypeEnum.PvProduction,
             day: 20261201,
             lead: EnyoForecastLeadEnum.DayAhead,
-            unit: EnyoForecastScoreUnitEnum.Wh,
-            slots: 1,
-            forecastSum: 1, actualSum: 1, absErrorSum: 0, hourlyErrorSum: new Array(24).fill(0),
-            hourlyCount: new Array(24).fill(0), scorerVersion: '1',
+            scoredSlots: 1,
+            hourlyScoredSlots: new Array(24).fill(0),
+            pvForecast: {
+                forecastedPvProductionKwh: 1, actualPvProductionKwh: 1, absoluteErrorKwh: 0,
+                hourlyErrorKwh: new Array(24).fill(0),
+            },
+            scorerVersion: '1',
         }])).not.toThrow();
         expect(() => accuracy.publishHeatingCurveDays([])).not.toThrow();
         expect(app.useForecastAccuracy()).toBe(accuracy);
