@@ -2285,6 +2285,18 @@ export interface EnyoDataBusMeterValuesUpdateV1 extends EnyoDataBusMessage {
         /** Voltage of phase L3 to N measured at the meter (in Volt). Omit when the meter does not report it. */
         voltageL3V?: number;
         /**
+         * RMS current on phase L1 measured at the meter (in Ampere). Always
+         * non-negative: the direction (feed-in or consumption) is given by
+         * {@link gridPowerPhase1W}. Omit when the meter does not report it —
+         * do not send `0` for "unknown", since `0` means no current flows on
+         * that phase.
+         */
+        currentL1A?: number;
+        /** RMS current on phase L2 measured at the meter (in Ampere). Same rules as {@link currentL1A}. */
+        currentL2A?: number;
+        /** RMS current on phase L3 measured at the meter (in Ampere). Same rules as {@link currentL1A}. */
+        currentL3A?: number;
+        /**
          * Grid frequency measured at the meter (in Hertz, nominally 50 Hz in
          * Europe). Omit when the meter does not report it — do not send `0` as
          * a stand-in for "unknown".
