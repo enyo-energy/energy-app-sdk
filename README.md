@@ -195,6 +195,7 @@ The SDK exposes several layered building blocks. Pick the one that matches the k
 | Ask for consents (installer or customer) and read who agreed to which version | [`useConsent()`](#useconsent-energyappconsent) |
 | Retrieve secrets from the developer org secret store | [`useSecretManager()`](#usesecretmanager-energyappsecretmanager) |
 | Submit energy-manager diagnostics | [`useDiagnostics()`](#usediagnostics-energyappdiagnostics) |
+| Report how well your forecasts matched reality (fleet monitoring) | [`useForecastAccuracy()`](#useforecastaccuracy-energyappforecastaccuracy) / `ForecastDayScorer` |
 | Register a weather / PV / dynamic-price forecast provider | [`useWeatherForecasting()`](#useweatherforecasting-energyappweatherforecasting) / [`usePvForecasting()`](#usepvforecasting-energyapppvforecasting) / [`useDynamicPriceForecast()`](#usedynamicpriceforecast-energyappdynamicpriceforecast) |
 | Read EPEX SPOT wholesale prices (incl. negative-price windows) | [`useEpexSpotPrices()`](#useepexspotprices-energyappepexspotprice) |
 | Manage electricity tariffs (default tariff, price per kWh) | [`useElectricityTariff()`](#useelectricitytariff-energyappelectricitytariff) |
@@ -2568,6 +2569,44 @@ diag.energyManagerDiagnostics(
     { pvNext24h: [...] },
     { actions: [{ applianceId: 'battery-1', mode: 'charge', powerW: 3000 }] }
 );
+```
+
+#### `useForecastAccuracy(): EnergyAppForecastAccuracy`
+
+Report how well your forecasts matched what was measured. enyo evaluates the scores across the whole fleet ("Flotten-Monitoring"), so a forecast that drifts shows up before customers notice. Your app scores its own forecasts because only it knows which slots are meaningful — a curtailed PV slot, for example, cannot judge a PV forecast.
+
+- **`publishDayScores(scores)`** takes one `EnyoForecastDayScore` per forecast type, series (`applianceId`, omitted for a house-wide series), local day (`dayLocal`, `YYYY-MM-DD` in the site's time zone) and lead time (`day-ahead`, `6h`, `1h`). Publishing the same series, day and lead again replaces the earlier score, so re-sending after a restart is safe.
+- **`publishHeatingCurveDays(days)`** takes the daily report of a heating-curve optimisation, one `EnyoHeatingCurveDay` per heating circuit and local day.
+- **Safe on every platform.** On a platform that does not offer this package yet, `useForecastAccuracy()` returns a `NoOpForecastAccuracy` whose methods do nothing (a warning is logged once), so you need no version check.
+
+Build the scores with **`ForecastDayScorer`** from the forecasts and measurements you already have:
+
+1. **`noteForecast(seriesKey, slots, issuedAtMs)`** every time a forecast is computed. The scorer parks per lead time the value it will be judged on: `day-ahead` is the first forecast the slot got on its own local day (first parking wins), `6h` / `1h` is the forecast in force when the slot was 6 h / 1 h ahead. Slot values are mean power in W (`unit: 'Wh'`) or percent (`unit: 'percent'`).
+2. **`settle(seriesKey, slotStartMs, actual, informative?)`** once a slot was measured. Pass `informative = false` for slots that cannot judge the forecast (curtailed, clipped, sensor outage) — they are dropped from every lane, so all lead times are compared on the same slots. Each slot is scored once.
+3. **`takeCompletedDays(nowMs)`** e.g. hourly. It returns every local day that is over (one slot after local midnight) exactly once and then forgets it. Per score you get the sums (`forecastSum`, `actualSum`, `absErrorSum` — Wh as W × slot hours, or percent summed per slot), the largest signed deviation each way (`maxOver` / `maxUnder`, actual − forecast in W or percentage points) and 24 local hour buckets (`hourlyErrorSum`, `hourlyCount`). Days with 23 or 25 hours are handled.
+4. **`toJSON()` / `ForecastDayScorer.fromJSON(options, json)`** to persist the scorer, e.g. with `useStorage()`. `fromJSON` returns an empty scorer for missing, corrupt or incompatible state (other forecast type, unit, time zone or slot length), so you can always restore on start.
+
+```typescript
+const options: ForecastDayScorerOptions = {
+    forecastType: 'pv-production',
+    unit: 'Wh',                    // slot values in W, sums in Wh
+    timeZone: 'Europe/Berlin',     // the site's IANA zone — defines dayLocal and the hour buckets
+    scorerVersion: '1.0.0',        // bump when your scoring logic changes
+    // slotMinutes: 15, leads: ['day-ahead', '6h', '1h'] (defaults)
+};
+const storage = energyApp.useStorage();
+const scorer = ForecastDayScorer.fromJSON(options, await storage.load('pv-forecast-scorer'));
+
+// whenever the forecast was recomputed
+scorer.noteForecast(inverterId, forecast.map((slot) => ({startMs: slot.tsMs, value: slot.powerW})), Date.now());
+
+// whenever a 15-minute slot was measured
+scorer.settle(inverterId, slotStartMs, measuredMeanPowerW, !wasCurtailed);
+
+// e.g. hourly
+const scores = scorer.takeCompletedDays(Date.now());
+if (scores.length > 0) energyApp.useForecastAccuracy().publishDayScores(scores);
+await storage.save('pv-forecast-scorer', scorer.toJSON());
 ```
 
 #### `useSavings(): EnergyAppSavings`

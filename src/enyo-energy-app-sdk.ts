@@ -60,6 +60,7 @@ import {EnergyAppRoom} from "./packages/energy-app-room.js";
 import {EnergyAppRoomTemperatures} from "./packages/energy-app-room-temperatures.js";
 import {EnergyAppVacations} from "./packages/energy-app-vacations.js";
 import {EnergyAppTimeseriesStore} from "./packages/energy-app-timeseries-store.js";
+import {EnergyAppForecastAccuracy} from "./packages/energy-app-forecast-accuracy.js";
 import {UseFetchOptions} from "./types/enyo-fetch.js";
 
 export enum EnergyAppStateEnum {
@@ -231,4 +232,6 @@ export interface EnyoEnergyAppSdk {
     useVacations: () => EnergyAppVacations;
     /** Get the Timeseries Store API for storing the app's own number and text timeseries and querying them raw or aggregated */
     useTimeseriesStore: () => EnergyAppTimeseriesStore;
+    /** Get the Forecast Accuracy API for publishing how well the app's forecasts matched what was measured, and the daily heating-curve report */
+    useForecastAccuracy: () => EnergyAppForecastAccuracy;
 }

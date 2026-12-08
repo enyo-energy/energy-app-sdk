@@ -62,6 +62,8 @@ import {EnergyAppRoom} from "./packages/energy-app-room.js";
 import {EnergyAppRoomTemperatures} from "./packages/energy-app-room-temperatures.js";
 import {EnergyAppVacations} from "./packages/energy-app-vacations.js";
 import {EnergyAppTimeseriesStore} from "./packages/energy-app-timeseries-store.js";
+import {EnergyAppForecastAccuracy} from "./packages/energy-app-forecast-accuracy.js";
+import {NoOpForecastAccuracy} from "./implementations/forecast-accuracy/no-op-forecast-accuracy.js";
 import {UseFetchOptions} from "./types/enyo-fetch.js";
 
 /**
@@ -84,6 +86,7 @@ import {UseFetchOptions} from "./types/enyo-fetch.js";
 export class EnergyApp implements EnyoEnergyAppSdk {
     private readonly energyAppSdk: EnyoEnergyAppSdk;
     private udpInstance: EnergyAppUdp | undefined;
+    private forecastAccuracyFallback: EnergyAppForecastAccuracy | undefined;
 
     constructor() {
         // in our runtime, there is an instance of energyAppSdk available which needs to be used here
@@ -817,6 +820,33 @@ export class EnergyApp implements EnyoEnergyAppSdk {
      */
     public useTimeseriesStore(): EnergyAppTimeseriesStore {
         return this.energyAppSdk.useTimeseriesStore();
+    }
+
+    /**
+     * Gets the Forecast Accuracy API for publishing how well the app's
+     * forecasts matched what was measured — one score per series, local day
+     * and lead time, built with `ForecastDayScorer` — and the daily report of
+     * the heating-curve optimisation. The platform forwards both to the cloud
+     * for fleet monitoring.
+     *
+     * Safe on every platform: when the platform the app runs on is older than
+     * this package, a {@link NoOpForecastAccuracy} is returned whose publish
+     * methods do nothing (a warning is logged once), so apps need no version
+     * check.
+     * @returns The Forecast Accuracy API instance
+     */
+    public useForecastAccuracy(): EnergyAppForecastAccuracy {
+        // Older platforms do not provide this hook at all: the runtime object
+        // lacks the method even though the type says otherwise.
+        const runtime = this.energyAppSdk as Partial<EnyoEnergyAppSdk>;
+        if (typeof runtime.useForecastAccuracy === 'function') {
+            return runtime.useForecastAccuracy();
+        }
+        if (this.forecastAccuracyFallback === undefined) {
+            console.warn('EnergyApp: this platform does not support useForecastAccuracy() yet; forecast scores are dropped.');
+            this.forecastAccuracyFallback = new NoOpForecastAccuracy();
+        }
+        return this.forecastAccuracyFallback;
     }
 
     /**
