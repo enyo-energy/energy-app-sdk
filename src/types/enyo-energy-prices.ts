@@ -13,6 +13,11 @@ import {EnyoTariffPricingTypeEnum} from "./enyo-electricity-tariff.js";
 export interface EnyoEnergyPrices {
     /** Unique identifier for this tariff */
     tariffId: string;
+    /**
+     * Pricing type of the tariff stored now. For a window in the past, the tariff
+     * that applied to a slot may have been a different one — see
+     * {@link EnyoEnergyPriceEntry.tariffType}.
+     */
     type: EnyoTariffPricingTypeEnum;
     /** Pricing data structure */
     prices: EnyoEnergyPriceEntry[];
@@ -26,4 +31,11 @@ export interface EnyoEnergyPriceEntry {
     /** Optional price per kWh for grid feed-in during this interval */
     feedInPricePerKwh?: number;
     currency: string;
+    /**
+     * Pricing type of the tariff that priced THIS slot: the tariff that applied at
+     * the slot's start, which for a past slot may differ from the tariff stored
+     * today ({@link EnyoEnergyPrices.type}). Absent where the host has no record of
+     * which tariff applied — treat the slot as priced by {@link EnyoEnergyPrices.type}.
+     */
+    tariffType?: EnyoTariffPricingTypeEnum;
 }

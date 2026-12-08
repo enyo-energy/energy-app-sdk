@@ -111,6 +111,67 @@ export interface EnyoSavingsCosts {
      * {@link savingsFromSelfConsumption} this sums to {@link savings}.
      */
     savingsFromArbitrage: number;
+    /**
+     * The day's total saving against a household without generation, storage or
+     * energy management, split into the steps that produced it. Optional: reports
+     * from calculators that predate it carry none.
+     */
+    cascade?: EnyoSavingsCascade;
+}
+
+/**
+ * The day's total saving against a reference household, split into the steps
+ * that produced it. Each step adds one thing to the world before it:
+ *
+ * 1. **Reference household** — the same uncontrolled load, bought entirely from
+ *    the grid at the reference tariff: no PV, no battery, no feed-in.
+ * 2. **Generation** — the site's own PV and battery, still uncontrolled, still at
+ *    the reference tariff.
+ * 3. **Tariff** — the same uncontrolled site at the tariff that actually applied
+ *    (this world is {@link EnyoSavingsCosts.baselineCost}).
+ * 4. **Control** — the measured day ({@link EnyoSavingsCosts.optimizedCost}).
+ *
+ * The steps sum exactly (up to floating point):
+ * `savingsFromGeneration + savingsFromTariff + savingsFromControl = totalSavings`,
+ * `totalSavings = referenceCost − optimizedCost` and
+ * `savingsFromControl = savings`.
+ *
+ * Which reference tariff the household buys at is the calculator's choice and is
+ * published in {@link referenceConsumptionPricePerKwh}. All monetary fields are in
+ * {@link EnyoSavingsCosts.currency}. A day whose figure is withheld carries 0 in
+ * every monetary field, like the rest of {@link EnyoSavingsCosts}, and a `Low`
+ * confidence day stays out of rollups like any other figure of the report.
+ */
+export interface EnyoSavingsCascade {
+    /**
+     * What the uncontrolled load would have cost, bought entirely from the grid
+     * at the reference tariff.
+     */
+    referenceCost: number;
+    /**
+     * What PV and battery saved, uncontrolled, at the reference tariff: avoided
+     * import plus feed-in revenue. 0 on a site without generation or storage.
+     */
+    savingsFromGeneration: number;
+    /**
+     * What the tariff that applied saved over the reference tariff on the
+     * uncontrolled site. 0 when the reference tariff is the site's own tariff.
+     * May be negative.
+     */
+    savingsFromTariff: number;
+    /**
+     * What the energy management saved. Equal to {@link EnyoSavingsCosts.savings}.
+     * May be negative.
+     */
+    savingsFromControl: number;
+    /** The total saving: {@link referenceCost} minus {@link EnyoSavingsCosts.optimizedCost}. */
+    totalSavings: number;
+    /**
+     * The reference tariff's mean consumption price over the day's priced slots,
+     * per kWh, in {@link EnyoSavingsCosts.currency}. Published so the figure stays
+     * reproducible.
+     */
+    referenceConsumptionPricePerKwh: number;
 }
 
 /**
