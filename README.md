@@ -195,6 +195,7 @@ The SDK exposes several layered building blocks. Pick the one that matches the k
 | Ask for consents (installer or customer) and read who agreed to which version | [`useConsent()`](#useconsent-energyappconsent) |
 | Retrieve secrets from the developer org secret store | [`useSecretManager()`](#usesecretmanager-energyappsecretmanager) |
 | Submit energy-manager diagnostics | [`useDiagnostics()`](#usediagnostics-energyappdiagnostics) |
+| Report how well your forecasts matched reality (fleet monitoring) | [`useForecastAccuracy()`](#useforecastaccuracy-energyappforecastaccuracy) / `ForecastDayScorer` |
 | Register a weather / PV / dynamic-price forecast provider | [`useWeatherForecasting()`](#useweatherforecasting-energyappweatherforecasting) / [`usePvForecasting()`](#usepvforecasting-energyapppvforecasting) / [`useDynamicPriceForecast()`](#usedynamicpriceforecast-energyappdynamicpriceforecast) |
 | Read EPEX SPOT wholesale prices (incl. negative-price windows) | [`useEpexSpotPrices()`](#useepexspotprices-energyappepexspotprice) |
 | Manage electricity tariffs (default tariff, price per kWh) | [`useElectricityTariff()`](#useelectricitytariff-energyappelectricitytariff) |
@@ -1928,13 +1929,25 @@ Bind UDP sockets and exchange datagrams. Lazily instantiates a single server ins
 
 ```typescript
 const udp = energyApp.useUdp();
-const socket = await udp.bind(5000);
+const socket = await udp.bind({port: 5000});
 
-socket.onMessage((data, rinfo) => {
-    console.log(`Received ${data.length}B from ${rinfo.address}:${rinfo.port}`);
+socket.onMessage((msg) => {
+    console.log(`Received ${msg.data.length}B from ${msg.remoteAddress}:${msg.remotePort}`);
 });
 
-await socket.send(new TextEncoder().encode('hello'), 5001, '192.168.1.50');
+await socket.send(Buffer.from('hello'), 5001, '192.168.1.50');
+```
+
+**IPv6.** `bind({port, family: 'IPv6'})` opens an IPv6-only socket (default is `'IPv4'`; bind one socket per family to reach both). It rejects with `EnergyAppUdpBindError` when the box has no IPv6. The app never needs interface names:
+
+- A link-local address (`fe80::…`) or link-local multicast group (`ff02::…`) without an interface suffix is sent to, or joined, on the box's LAN interface.
+- `remoteAddress` of a link-local sender carries its suffix (`fe80::1%wlan0`); pass it to `send()` unchanged to answer.
+- `multicastGroups` / `addMembership` take `ff00::/8` groups on an IPv6 socket. `isUdpMulticastGroup`, `isIpv6LinkLocal` and `hasIpv6Zone` implement these rules for host and app alike.
+
+```typescript
+const socket = await udp.bind({port: 0, family: 'IPv6'});
+socket.onMessage((msg) => socket.send(Buffer.from('details?'), msg.remotePort, msg.remoteAddress));
+await socket.send(Buffer.from('discover'), 5683, 'ff02::158');
 ```
 
 Throws `EnergyAppPermissionNotGrantedError` if the `Udp` permission isn't granted.
@@ -2570,6 +2583,45 @@ diag.energyManagerDiagnostics(
 );
 ```
 
+#### `useForecastAccuracy(): EnergyAppForecastAccuracy`
+
+Report how well your forecasts matched what was measured. enyo evaluates the scores across the whole fleet ("Flotten-Monitoring"), so a forecast that drifts shows up before customers notice. Your app scores its own forecasts because only it knows which slots are meaningful — a curtailed PV slot, for example, cannot judge a PV forecast.
+
+- **`publishDayScores(scores)`** takes one `EnyoForecastDayScore` per forecast type, series (`applianceId`, omitted for a house-wide series), local day (`day`, a number `YYYYMMDD` in the site's time zone, e.g. `20261204`) and lead time (`EnyoForecastLeadEnum`: `DayAhead`, `TwentyFourHours`, `TwelveHours`, `SixHours`, `OneHour`, `FifteenMinutes`). Each score carries exactly one block, the one matching its `forecastType`, with readable names and units: `pvForecast` (`forecastedPvProductionKwh`, `actualPvProductionKwh`, …), `homeConsumptionForecast`, `heatpumpConsumptionForecast` (kWh, largest deviations in kW) or `batterySocForecast` (`plannedSocPercent`, `actualSocPercent` as means, deviations in percentage points). Publishing the same series, day and lead again replaces the earlier score, so re-sending after a restart is safe.
+- **`publishHeatingCurveDays(days)`** takes the daily report of a heating-curve optimisation, one `EnyoHeatingCurveDay` per heating circuit and local day.
+- **Safe on every platform.** On a platform that does not offer this package yet, `useForecastAccuracy()` returns a `NoOpForecastAccuracy` whose methods do nothing (a warning is logged once), so you need no version check.
+
+Build the scores with **`ForecastDayScorer`** from the forecasts and measurements you already have:
+
+1. **`noteForecast(seriesKey, slots, issuedAtMs)`** every time a forecast is computed. The scorer parks per lead time the value it will be judged on: `DayAhead` (`'day-ahead'`) is the forecast in force when the slot's local day began, i.e. the newest one issued before that midnight (only if there was none, the first forecast issued on the day); `TwentyFourHours` / `TwelveHours` / `SixHours` / `OneHour` / `FifteenMinutes` (`'24h'` / `'12h'` / `'6h'` / `'1h'` / `'15min'`) is the forecast in force when the slot was that far ahead, i.e. the newest one issued at least that long before the slot started — so `24h` is rolling, while `day-ahead` always means the forecast for the whole next day 00:00–23:59. Slot values are mean power in W for PV, home and heat-pump consumption, and percent for the battery SoC.
+2. **`settle(seriesKey, slotStartMs, actual, informative?)`** once a slot was measured. Pass `informative = false` for slots that cannot judge the forecast (curtailed, clipped, sensor outage) — they are dropped from every lane, so all lead times are compared on the same slots. Each slot is scored once.
+3. **`takeCompletedDays(nowMs)`** e.g. hourly. It returns every local day that is over (one slot after local midnight) exactly once and then forgets it. Per score you get `scoredSlots` and `hourlyScoredSlots` (24 local hours) plus the block of the forecast type: forecast and actual (kWh as W × slot hours, or the mean SoC in percent), the absolute error, the largest signed deviation each way (`largestOverForecast` / `largestUnderForecast`, actual − forecast in kW or percentage points) and the signed error per local hour (`hourlyErrorKwh` / `hourlyErrorPercentPoints`). Days with 23 or 25 hours are handled.
+4. **`toJSON()` / `ForecastDayScorer.fromJSON(options, json)`** to persist the scorer, e.g. with `useStorage()`. `fromJSON` returns an empty scorer for missing, corrupt or incompatible state (other forecast type, time zone or slot length), so you can always restore on start.
+
+```typescript
+const options: ForecastDayScorerOptions = {
+    forecastType: EnyoForecastAccuracyTypeEnum.PvProduction,  // slot values in W, fills `pvForecast` in kWh
+    timeZone: 'Europe/Berlin',           // the site's IANA zone — defines `day` and the hour buckets
+    scorerVersion: '1.0.0',              // bump when your scoring logic changes
+    // slotMinutes: 15 (default)
+    // leads: all six by default (FORECAST_ACCURACY_LEADS); score fewer with e.g.
+    // leads: [EnyoForecastLeadEnum.DayAhead, EnyoForecastLeadEnum.OneHour],
+};
+const storage = energyApp.useStorage();
+const scorer = ForecastDayScorer.fromJSON(options, await storage.load('pv-forecast-scorer'));
+
+// whenever the forecast was recomputed
+scorer.noteForecast(inverterId, forecast.map((slot) => ({startMs: slot.tsMs, value: slot.powerW})), Date.now());
+
+// whenever a 15-minute slot was measured
+scorer.settle(inverterId, slotStartMs, measuredMeanPowerW, !wasCurtailed);
+
+// e.g. hourly
+const scores = scorer.takeCompletedDays(Date.now());
+if (scores.length > 0) energyApp.useForecastAccuracy().publishDayScores(scores);
+await storage.save('pv-forecast-scorer', scorer.toJSON());
+```
+
 #### `useSavings(): EnergyAppSavings`
 
 Publish what the energy management saved the customer on a finished day, and read back which days were already reported.
@@ -2625,6 +2677,7 @@ Notes worth respecting when producing a report:
 - **Publish both worlds, never only the delta.** A lone savings number is unauditable and cannot be re-aggregated.
 - **Assumptions travel with the report.** The counterfactual rests on guesses; without them, changing a default silently rewrites history.
 - **`dayIso` is a local calendar date.** The IANA zone and the exact UTC bounds go alongside — anything assuming 96 buckets is wrong twice a year.
+- **The reference world is optional (`costs.referenceCost`).** It is the same uncontrolled load without PV, battery or energy management, bought at the calculator's reference tariff. `referenceCost - optimizedCost` is the total saving; `savings` stays the energy management's own part. Publish the reference tariff in `assumptions` under the key `reference.consumptionPricePerKwh`.
 - **Per-slot detail (`slots`) is opt-in.** Settlement is stateless, so the app can regenerate it on demand; only publish it for days under investigation.
 - **Units follow the platform:** energy in Wh, power in W, prices per kWh, currency as `EnyoCurrencyEnum`.
 

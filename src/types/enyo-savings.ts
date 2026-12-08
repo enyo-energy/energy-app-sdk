@@ -111,6 +111,24 @@ export interface EnyoSavingsCosts {
      * {@link savingsFromSelfConsumption} this sums to {@link savings}.
      */
     savingsFromArbitrage: number;
+    /**
+     * What the same uncontrolled load would have cost a household without PV,
+     * battery or energy management: every kWh bought from the grid at the
+     * calculator's reference tariff, nothing fed in.
+     *
+     * Together with the other worlds it answers two questions:
+     * `referenceCost - optimizedCost` is the day's total saving (generation,
+     * tariff and control), and {@link savings} remains the part that is the
+     * energy management's alone. The reference tariff is an assumption of the
+     * calculator and travels in {@link EnyoDailySavingsReport.assumptions} under
+     * the key `reference.consumptionPricePerKwh`: the reference consumption price
+     * per kWh in {@link currency}, as the time-weighted mean over the day's priced
+     * slots.
+     *
+     * Optional: absent in reports from calculators that predate it, and on a day
+     * the calculator publishes no figure for.
+     */
+    referenceCost?: number;
 }
 
 /**
