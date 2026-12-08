@@ -1928,13 +1928,25 @@ Bind UDP sockets and exchange datagrams. Lazily instantiates a single server ins
 
 ```typescript
 const udp = energyApp.useUdp();
-const socket = await udp.bind(5000);
+const socket = await udp.bind({port: 5000});
 
-socket.onMessage((data, rinfo) => {
-    console.log(`Received ${data.length}B from ${rinfo.address}:${rinfo.port}`);
+socket.onMessage((msg) => {
+    console.log(`Received ${msg.data.length}B from ${msg.remoteAddress}:${msg.remotePort}`);
 });
 
-await socket.send(new TextEncoder().encode('hello'), 5001, '192.168.1.50');
+await socket.send(Buffer.from('hello'), 5001, '192.168.1.50');
+```
+
+**IPv6.** `bind({port, family: 'IPv6'})` opens an IPv6-only socket (default is `'IPv4'`; bind one socket per family to reach both). It rejects with `EnergyAppUdpBindError` when the box has no IPv6. The app never needs interface names:
+
+- A link-local address (`fe80::…`) or link-local multicast group (`ff02::…`) without an interface suffix is sent to, or joined, on the box's LAN interface.
+- `remoteAddress` of a link-local sender carries its suffix (`fe80::1%wlan0`); pass it to `send()` unchanged to answer.
+- `multicastGroups` / `addMembership` take `ff00::/8` groups on an IPv6 socket. `isUdpMulticastGroup`, `isIpv6LinkLocal` and `hasIpv6Zone` implement these rules for host and app alike.
+
+```typescript
+const socket = await udp.bind({port: 0, family: 'IPv6'});
+socket.onMessage((msg) => socket.send(Buffer.from('details?'), msg.remotePort, msg.remoteAddress));
+await socket.send(Buffer.from('discover'), 5683, 'ff02::158');
 ```
 
 Throws `EnergyAppPermissionNotGrantedError` if the `Udp` permission isn't granted.
