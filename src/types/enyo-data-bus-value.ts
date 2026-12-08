@@ -4645,6 +4645,11 @@ export interface EnyoDataBusRequestBatteryChargeNowV1 extends EnyoDataBusMessage
          * {@link EnyoBatteryChargeNowStopReasonEnum.MaxDurationReached} after
          * this many minutes even if the target was not reached. When omitted
          * the energy manager applies its own limit.
+         *
+         * Not applied on a battery whose charge runs until full
+         * (`batteryChargeNowRunsUntilFull`): it cannot be stopped, so the
+         * energy manager applies no duration limit and keeps the request
+         * `Running` until it ends `Completed` at 100 % SoC.
          */
         maxDurationMinutes?: number;
         /** Optional reason why this request was issued, usually {@link EnyoDataBusCommandReasonTypeEnum.UserRequest}. */
@@ -4662,8 +4667,8 @@ export interface EnyoDataBusRequestBatteryChargeNowV1 extends EnyoDataBusMessage
  * ended, is not an error.
  *
  * A battery whose charge runs until full (`batteryChargeNowRunsUntilFull`)
- * cannot be stopped: the energy manager ignores the cancel and keeps the
- * request `Running` until it ends `Completed` at 100 % SoC. The app should not
+ * cannot be stopped: the energy manager ignores the cancel, like a duration
+ * limit, and keeps the request `Running` until it ends `Completed` at 100 % SoC. The app should not
  * offer to cancel on such a battery.
  */
 export interface EnyoDataBusCancelBatteryChargeNowV1 extends EnyoDataBusMessage {
@@ -4743,7 +4748,10 @@ export enum EnyoBatteryChargeNowStopReasonEnum {
     GridChargingNotSupported = 'grid-charging-not-supported',
     /** The battery already is at or above the target SoC (or its `maxSoC`). */
     AlreadyAtTarget = 'already-at-target',
-    /** {@link EnyoDataBusRequestBatteryChargeNowV1.data.maxDurationMinutes} (or the energy manager's own limit) elapsed. */
+    /**
+     * {@link EnyoDataBusRequestBatteryChargeNowV1.data.maxDurationMinutes} (or the energy manager's own limit) elapsed.
+     * Never used on a battery whose charge runs until full (`batteryChargeNowRunsUntilFull`).
+     */
     MaxDurationReached = 'max-duration-reached',
     /** A newer request for the same battery replaced this one. */
     Superseded = 'superseded',

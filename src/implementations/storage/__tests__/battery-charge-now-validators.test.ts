@@ -118,6 +118,12 @@ describe('validateBatteryChargeNowRequest for a full-power-only battery', () => 
             .toEqual({state: Accepted, effectiveTargetSocPercent: 90});
     });
 
+    it('accepts maxDurationMinutes, which the energy manager does not apply', () => {
+        expect(validateBatteryChargeNowRequest(request({maxDurationMinutes: 30}), unstoppable, 20))
+            .toEqual({state: Accepted, effectiveTargetSocPercent: 100});
+        expect(batteryChargeNowRunsUntilFull(unstoppable)).toBe(true);
+    });
+
     it('rejects as already at target only when full', () => {
         expect(validateBatteryChargeNowRequest(request(), unstoppable, 95).state).toBe(Accepted);
         expect(validateBatteryChargeNowRequest(request(), unstoppable, 100).stopReason)

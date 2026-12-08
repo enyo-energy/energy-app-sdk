@@ -30,9 +30,11 @@ export const BATTERY_CHARGE_NOW_FEATURES: readonly EnyoBatteryFeature[] = [
  * {@link EnyoBatteryFeature.GridChargeFullPowerStoppable}.
  *
  * Such a battery charges from the grid until 100 % SoC, regardless of the
- * requested target, `maxSoC`, `Auto` or a `CancelBatteryChargeNowV1`. The app
- * should not offer to cancel a running request on it, and an energy manager
- * keeps such a request `Running` until the battery is full.
+ * requested target, `maxSoC`, `Auto`, a `CancelBatteryChargeNowV1` or a
+ * duration limit. The app should not offer to cancel a running request on it.
+ * An energy manager ignores a cancel and applies no duration limit (neither
+ * `maxDurationMinutes` nor its own) to such a request, and keeps it `Running`
+ * until it ends `Completed` at 100 % SoC.
  *
  * @param metadata - The battery's metadata, if known.
  * @returns `true` when a started charge always runs to 100 % SoC.
@@ -81,7 +83,7 @@ export interface BatteryChargeNowValidationResult {
  *    since the battery would charge past it to 100 %.
  * 4. The current SoC is at or above the effective target (**AlreadyAtTarget**).
  *
- * Without metadata only rule 1 and, given the SoC, rule 3 are checked. Runtime
+ * Without metadata only rule 1 and, given the SoC, rule 4 are checked. Runtime
  * conditions the metadata cannot tell — the battery being offline, battery
  * control switched off in the energy manager settings, no PV surplus for a
  * battery without grid charging — are left to the energy manager.
