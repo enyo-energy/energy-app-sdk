@@ -11,7 +11,10 @@ import {EnyoTariffPricingTypeEnum} from "./enyo-electricity-tariff.js";
  * interchangeable, and new code should publish through the tariff API.
  */
 export interface EnyoEnergyPrices {
-    /** Unique identifier for this tariff */
+    /**
+     * Identifier of the tariff stored now. Like {@link type}, it does not change
+     * for a window in the past.
+     */
     tariffId: string;
     /**
      * Pricing type of the tariff stored now. For a window in the past, the tariff
@@ -36,6 +39,10 @@ export interface EnyoEnergyPriceEntry {
      * the slot's start, which for a past slot may differ from the tariff stored
      * today ({@link EnyoEnergyPrices.type}). Absent where the host has no record of
      * which tariff applied — treat the slot as priced by {@link EnyoEnergyPrices.type}.
+     *
+     * Only this shape carries it: the tariff API's
+     * `useElectricityTariff().getPrices(direction, range)` prices every slot by the
+     * tariff stored now and states no per-slot tariff.
      */
     tariffType?: EnyoTariffPricingTypeEnum;
 }

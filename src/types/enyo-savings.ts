@@ -136,11 +136,16 @@ export interface EnyoSavingsCosts {
  * `totalSavings = referenceCost − optimizedCost` and
  * `savingsFromControl = savings`.
  *
- * Which reference tariff the household buys at is the calculator's choice and is
- * published in {@link referenceConsumptionPricePerKwh}. All monetary fields are in
- * {@link EnyoSavingsCosts.currency}. A day whose figure is withheld carries 0 in
- * every monetary field, like the rest of {@link EnyoSavingsCosts}, and a `Low`
- * confidence day stays out of rollups like any other figure of the report.
+ * The reference tariff replaces the consumption price only: feed-in is credited
+ * at the site's actual feed-in price in every step, so feed-in revenue lands in
+ * {@link savingsFromGeneration} and never in {@link savingsFromTariff}. Which
+ * consumption price the household buys at is the calculator's choice; see
+ * {@link referenceConsumptionPricePerKwh}.
+ *
+ * All monetary fields are in {@link EnyoSavingsCosts.currency}. A calculator that
+ * publishes no figure for the day — for example because its measured energy does
+ * not balance — omits `cascade`. A `Low` confidence day stays out of rollups like
+ * any other figure of the report.
  */
 export interface EnyoSavingsCascade {
     /**
@@ -167,9 +172,13 @@ export interface EnyoSavingsCascade {
     /** The total saving: {@link referenceCost} minus {@link EnyoSavingsCosts.optimizedCost}. */
     totalSavings: number;
     /**
-     * The reference tariff's mean consumption price over the day's priced slots,
-     * per kWh, in {@link EnyoSavingsCosts.currency}. Published so the figure stays
-     * reproducible.
+     * The reference consumption price, per kWh, in {@link EnyoSavingsCosts.currency}:
+     * the time-weighted mean over the day's priced slots. When the reference is a
+     * flat price, this is that price. When the reference is the site's own tariff
+     * ({@link savingsFromTariff} is then 0), the price per slot is
+     * {@link EnyoDailySavingsSlot.consumptionPricePerKwh} and this mean alone does
+     * not recompute {@link referenceCost} — a consumption-weighted cost cannot be
+     * rebuilt from a time-weighted mean.
      */
     referenceConsumptionPricePerKwh: number;
 }

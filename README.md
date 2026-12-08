@@ -1483,7 +1483,7 @@ prices.onPriceChange((newPrice) => {
 });
 ```
 
-For a window in the past, `getPrices(range).type` is the tariff stored **now**. A slot priced by an earlier tariff says so in its own `tariffType`; read that when settling past days.
+For a window in the past, `useElectricityPrices().getPrices({fromIso, untilIso})` reports `type` and `tariffId` of the tariff stored **now**. A slot priced by an earlier tariff says so in its own `tariffType`; read that when settling past days. The tariff API's `useElectricityTariff().getPrices(direction, range)` carries no per-slot tariff.
 
 #### `useNotification(): EnergyAppNotification`
 
