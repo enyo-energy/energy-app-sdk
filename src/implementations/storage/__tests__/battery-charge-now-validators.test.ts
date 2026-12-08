@@ -8,6 +8,7 @@ import {
 import {EnyoBatteryFeature} from '../../../types/enyo-battery-appliance.js';
 import {EnyoSourceEnum} from '../../../types/enyo-source.enum.js';
 import {
+    batteryChargeNowRunsUntilFull,
     resolveBatteryChargeNowTargetSoc,
     validateBatteryChargeNowRequest,
 } from '../battery-charge-now-validators.js';
@@ -88,10 +89,62 @@ describe('validateBatteryChargeNowRequest', () => {
     });
 });
 
+describe('validateBatteryChargeNowRequest for a full-power-only battery', () => {
+    const {GridChargeFullPowerOnly, GridChargeFullPowerStoppable} = EnyoBatteryFeature;
+    const unstoppable = {features: [GridChargeFullPowerOnly], maxChargingPowerW: 5000, maxSoC: 90};
+    const stoppable = {features: [GridChargeFullPowerOnly, GridChargeFullPowerStoppable], maxChargingPowerW: 5000, maxSoC: 90};
+
+    it('accepts a bare request and charges to 100 %, ignoring maxSoC', () => {
+        expect(validateBatteryChargeNowRequest(request(), unstoppable, 50))
+            .toEqual({state: Accepted, effectiveTargetSocPercent: 100});
+    });
+
+    it('rejects a target below 100 when the charge cannot be stopped', () => {
+        expect(validateBatteryChargeNowRequest(request({targetSocPercent: 80}), unstoppable, 50).stopReason)
+            .toBe(EnyoBatteryChargeNowStopReasonEnum.ControlNotAllowed);
+        expect(validateBatteryChargeNowRequest(request({targetSocPercent: 100}), unstoppable, 50).state)
+            .toBe(Accepted);
+    });
+
+    it.each([unstoppable, stoppable])('rejects allowGridCharging: false', (metadata) => {
+        expect(validateBatteryChargeNowRequest(request({allowGridCharging: false}), metadata, 50).stopReason)
+            .toBe(EnyoBatteryChargeNowStopReasonEnum.ControlNotAllowed);
+    });
+
+    it('accepts a target below 100 and caps at maxSoC when the charge can be stopped', () => {
+        expect(validateBatteryChargeNowRequest(request({targetSocPercent: 80}), stoppable, 50))
+            .toEqual({state: Accepted, effectiveTargetSocPercent: 80});
+        expect(validateBatteryChargeNowRequest(request(), stoppable, 50))
+            .toEqual({state: Accepted, effectiveTargetSocPercent: 90});
+    });
+
+    it('rejects as already at target only when full', () => {
+        expect(validateBatteryChargeNowRequest(request(), unstoppable, 95).state).toBe(Accepted);
+        expect(validateBatteryChargeNowRequest(request(), unstoppable, 100).stopReason)
+            .toBe(EnyoBatteryChargeNowStopReasonEnum.AlreadyAtTarget);
+    });
+});
+
+describe('batteryChargeNowRunsUntilFull', () => {
+    it('is true only for a full-power-only battery that is not stoppable', () => {
+        const {GridChargeFullPowerOnly, GridChargeFullPowerStoppable, ManualCharge} = EnyoBatteryFeature;
+        expect(batteryChargeNowRunsUntilFull({features: [GridChargeFullPowerOnly]})).toBe(true);
+        expect(batteryChargeNowRunsUntilFull({features: [GridChargeFullPowerOnly, GridChargeFullPowerStoppable]})).toBe(false);
+        expect(batteryChargeNowRunsUntilFull({features: [ManualCharge]})).toBe(false);
+        expect(batteryChargeNowRunsUntilFull({})).toBe(false);
+        expect(batteryChargeNowRunsUntilFull(undefined)).toBe(false);
+    });
+});
+
 describe('resolveBatteryChargeNowTargetSoc', () => {
     it('defaults to 100 and takes the lower of target and maxSoC', () => {
         expect(resolveBatteryChargeNowTargetSoc(undefined)).toBe(100);
         expect(resolveBatteryChargeNowTargetSoc(70, {maxSoC: 90})).toBe(70);
         expect(resolveBatteryChargeNowTargetSoc(undefined, {maxSoC: 90})).toBe(90);
+    });
+
+    it('is 100 for a battery whose charge runs until full', () => {
+        const features = [EnyoBatteryFeature.GridChargeFullPowerOnly];
+        expect(resolveBatteryChargeNowTargetSoc(70, {features, maxSoC: 90})).toBe(100);
     });
 });

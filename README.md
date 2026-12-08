@@ -5929,12 +5929,14 @@ App ──RequestBatteryChargeNowV1 (applianceId = battery)──▶ Energy mana
 
 **Offer the button only when someone will act on it.** The app shows "charge battery full now" only if the active energy manager declares `EnergyManagerFeatureEnum.BatteryChargeNow` (check `EnergyManagerInfo.features`) and the battery allows control (`controlAllowed` is not `false`, and its `features` include `ManualCharge`, `GridCharging` or `GridChargeFullPowerOnly` when the list is given, see `BATTERY_CHARGE_NOW_FEATURES`).
 
+**Full-power-only batteries (e.g. SENEC.Home V3).** A battery with `GridChargeFullPowerOnly` charges only from the grid, at full power. `validateBatteryChargeNowRequest` rejects a request with `allowGridCharging: false` for it. Unless the battery also declares `GridChargeFullPowerStoppable`, a started charge runs until 100 % SoC (`batteryChargeNowRunsUntilFull`): the validator then rejects a `targetSocPercent` below 100, the effective target is 100 regardless of `maxSoC`, and the app does not offer to cancel. The energy manager ignores a `CancelBatteryChargeNowV1` for such a request and keeps it `Running` until `Completed`.
+
 **What the energy manager must do:**
 
 - Validate the request with `validateBatteryChargeNowRequest(message, metadata, currentSoc)` and publish the result as the first status: `Accepted`, or `Rejected` with a `stopReason`.
 - Rank the request above regular optimization (arbitrage, PV priority, EV discharge rules), but below a grid operator limitation (§14a) and device protection. While one of those caps the battery, the request stays `Running`.
 - Charge with `SetStorageControlV2` (`Controlled` / `Charge`, maximum charging power, reason `UserRequest`). Charge from the grid unless the request says `allowGridCharging: false`. The explicit request overrides the general `BatteryChargeFromGrid` setting.
-- End with `Completed` when the effective target is reached (the requested target, capped at `maxSoC`), with `Aborted` + `MaxDurationReached` / `BatteryStoppedCharging` / `ApplianceOffline` when it can't be finished, or with `Cancelled` on `CancelBatteryChargeNowV1`. Then return to regular planning.
+- End with `Completed` when the effective target is reached (the requested target, capped at `maxSoC`), with `Aborted` + `MaxDurationReached` / `BatteryStoppedCharging` / `ApplianceOffline` when it can't be finished, or with `Cancelled` on `CancelBatteryChargeNowV1` (except on a battery whose charge runs until full, see above). Then return to regular planning.
 - Keep at most one request per battery: a new request replaces the running one, which ends `Aborted` + `Superseded`.
 
 ```typescript

@@ -4660,6 +4660,11 @@ export interface EnyoDataBusRequestBatteryChargeNowV1 extends EnyoDataBusMessage
  *
  * Idempotent: cancelling when no request is running, or a request that already
  * ended, is not an error.
+ *
+ * A battery whose charge runs until full (`batteryChargeNowRunsUntilFull`)
+ * cannot be stopped: the energy manager ignores the cancel and keeps the
+ * request `Running` until it ends `Completed` at 100 % SoC. The app should not
+ * offer to cancel on such a battery.
  */
 export interface EnyoDataBusCancelBatteryChargeNowV1 extends EnyoDataBusMessage {
     type: 'message';
@@ -4718,7 +4723,11 @@ export enum EnyoBatteryChargeNowStopReasonEnum {
     ApplianceOffline = 'appliance-offline',
     /**
      * The battery integration does not permit control (`controlAllowed` is
-     * `false`) or does not declare {@link EnyoBatteryFeature.ManualCharge}.
+     * `false`), declares none of the features in `BATTERY_CHARGE_NOW_FEATURES`,
+     * or cannot honour the request: a
+     * {@link EnyoBatteryFeature.GridChargeFullPowerOnly} battery with
+     * `allowGridCharging: false`, or with a `targetSocPercent` below 100 when
+     * its charge cannot be stopped early.
      */
     ControlNotAllowed = 'control-not-allowed',
     /**

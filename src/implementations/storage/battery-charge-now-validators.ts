@@ -13,12 +13,36 @@ export const DEFAULT_BATTERY_CHARGE_NOW_TARGET_SOC_PERCENT = 100;
  * one of them is enough: a battery that can be charged from the grid can be
  * charged now, and a {@link EnyoBatteryFeature.GridChargeFullPowerOnly} battery
  * does exactly that, a full charge from the grid.
+ *
+ * A {@link EnyoBatteryFeature.GridChargeFullPowerOnly} battery only takes
+ * requests it can honour; see {@link validateBatteryChargeNowRequest}.
  */
 export const BATTERY_CHARGE_NOW_FEATURES: readonly EnyoBatteryFeature[] = [
     EnyoBatteryFeature.ManualCharge,
     EnyoBatteryFeature.GridCharging,
     EnyoBatteryFeature.GridChargeFullPowerOnly,
 ];
+
+/**
+ * Whether a charge-now on this battery, once started, cannot be ended before
+ * the battery is full: it declares
+ * {@link EnyoBatteryFeature.GridChargeFullPowerOnly} without
+ * {@link EnyoBatteryFeature.GridChargeFullPowerStoppable}.
+ *
+ * Such a battery charges from the grid until 100 % SoC, regardless of the
+ * requested target, `maxSoC`, `Auto` or a `CancelBatteryChargeNowV1`. The app
+ * should not offer to cancel a running request on it, and an energy manager
+ * keeps such a request `Running` until the battery is full.
+ *
+ * @param metadata - The battery's metadata, if known.
+ * @returns `true` when a started charge always runs to 100 % SoC.
+ */
+export function batteryChargeNowRunsUntilFull(metadata?: EnyoBatteryApplianceMetadata): boolean {
+    const features = metadata?.features;
+    return features !== undefined
+        && features.includes(EnyoBatteryFeature.GridChargeFullPowerOnly)
+        && !features.includes(EnyoBatteryFeature.GridChargeFullPowerStoppable);
+}
 
 /**
  * Outcome of {@link validateBatteryChargeNowRequest}: whether an energy manager
@@ -30,10 +54,8 @@ export interface BatteryChargeNowValidationResult {
     /** Why the request is rejected. Set exactly when {@link state} is `Rejected`. */
     stopReason?: EnyoBatteryChargeNowStopReasonEnum;
     /**
-     * The SoC in percent to charge to: the requested target (default
-     * {@link DEFAULT_BATTERY_CHARGE_NOW_TARGET_SOC_PERCENT}), lowered to the
-     * battery's `maxSoC` when that is lower. Absent when the request is
-     * malformed.
+     * The SoC in percent to charge to, as {@link resolveBatteryChargeNowTargetSoc}
+     * resolves it. Absent when the request is malformed.
      */
     effectiveTargetSocPercent?: number;
 }
@@ -51,7 +73,13 @@ export interface BatteryChargeNowValidationResult {
  *    without any of {@link BATTERY_CHARGE_NOW_FEATURES} (**ControlNotAllowed**).
  *    A battery without a `features` list is not rejected, since the list is
  *    optional.
- * 3. The current SoC is at or above the effective target (**AlreadyAtTarget**).
+ * 3. A {@link EnyoBatteryFeature.GridChargeFullPowerOnly} battery can only
+ *    charge from the grid, so a request with `allowGridCharging: false` is
+ *    rejected (**ControlNotAllowed**). If it also cannot be stopped early (see
+ *    {@link batteryChargeNowRunsUntilFull}), a request with a
+ *    `targetSocPercent` below 100 is rejected as well (**ControlNotAllowed**),
+ *    since the battery would charge past it to 100 %.
+ * 4. The current SoC is at or above the effective target (**AlreadyAtTarget**).
  *
  * Without metadata only rule 1 and, given the SoC, rule 3 are checked. Runtime
  * conditions the metadata cannot tell — the battery being offline, battery
@@ -87,6 +115,13 @@ export function validateBatteryChargeNowRequest(
         if (metadata.controlAllowed === false || cannotChargeOnRequest) {
             return reject(EnyoBatteryChargeNowStopReasonEnum.ControlNotAllowed, effectiveTargetSocPercent);
         }
+
+        const gridChargeOnly = features?.includes(EnyoBatteryFeature.GridChargeFullPowerOnly) === true;
+        const targetBelowFull = targetSocPercent !== undefined && targetSocPercent < 100;
+        if ((gridChargeOnly && message.data.allowGridCharging === false)
+            || (batteryChargeNowRunsUntilFull(metadata) && targetBelowFull)) {
+            return reject(EnyoBatteryChargeNowStopReasonEnum.ControlNotAllowed, effectiveTargetSocPercent);
+        }
     }
 
     if (currentSocPercent !== undefined && Number.isFinite(currentSocPercent)
@@ -102,6 +137,10 @@ export function validateBatteryChargeNowRequest(
  * requested target (default {@link DEFAULT_BATTERY_CHARGE_NOW_TARGET_SOC_PERCENT}),
  * lowered to the battery's `maxSoC` when that is lower.
  *
+ * For a battery whose charge runs until full (see
+ * {@link batteryChargeNowRunsUntilFull}) it is always 100, regardless of the
+ * request and `maxSoC`, because that is where the battery stops.
+ *
  * @param targetSocPercent - The request's `targetSocPercent`, if given.
  * @param metadata - The battery's metadata, if known.
  * @returns The effective target SoC in percent.
@@ -110,6 +149,9 @@ export function resolveBatteryChargeNowTargetSoc(
     targetSocPercent: number | undefined,
     metadata?: EnyoBatteryApplianceMetadata,
 ): number {
+    if (batteryChargeNowRunsUntilFull(metadata)) {
+        return 100;
+    }
     const requested = targetSocPercent ?? DEFAULT_BATTERY_CHARGE_NOW_TARGET_SOC_PERCENT;
     const maxSoC = metadata?.maxSoC;
     return maxSoC !== undefined && Number.isFinite(maxSoC) ? Math.min(requested, maxSoC) : requested;
