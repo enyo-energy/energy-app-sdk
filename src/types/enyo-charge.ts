@@ -313,6 +313,49 @@ export interface EnyoCharge {
      * rises: the highest limit the car held itself to is what is recorded.
      */
     detectedVehicleCurrentLimitA?: number;
+    /**
+     * A pause the wallbox answered by **ending its OCPP transaction**, while
+     * the charge itself stays open — see {@link EnyoChargeHeldPause}.
+     *
+     * Written by the charging app. Omitted when no pause of this session ever
+     * ended a transaction.
+     */
+    heldPause?: EnyoChargeHeldPause;
+}
+
+/**
+ * A pause on an {@link EnyoCharge} that the wallbox answered by ending its
+ * OCPP transaction, while the charge stays open.
+ *
+ * Some wallboxes stop the transaction when charging is paused (current set to
+ * zero) and start a new one on resume. The charging app keeps the session as
+ * one charge across that gap and records the ended transaction here, so the
+ * session's energy can be booked across both transactions.
+ *
+ * Lifecycle: {@link pausedSinceIsoTimestamp}, {@link transactionId} and
+ * {@link meterStopWh} describe the pause in progress; on resume
+ * {@link pausedSinceIsoTimestamp} is removed, while
+ * {@link spannedPauseStop} stays for the rest of the session.
+ */
+export interface EnyoChargeHeldPause {
+    /**
+     * When the pause began, as an ISO 8601 timestamp. Set while the charge is
+     * paused; removed on resume.
+     */
+    pausedSinceIsoTimestamp?: string;
+    /** ID of the OCPP transaction the pause ended. */
+    transactionId?: string;
+    /**
+     * Closing meter reading of the transaction the pause ended, in **Watt
+     * hours** — the reading reported in its StopTransaction.
+     */
+    meterStopWh?: number;
+    /**
+     * Always `true`: marks that this charge spanned a transaction stop caused
+     * by a pause. Stays after resume, so energy booking knows the session's
+     * energy is spread over more than one transaction.
+     */
+    spannedPauseStop: true;
 }
 
 /**
