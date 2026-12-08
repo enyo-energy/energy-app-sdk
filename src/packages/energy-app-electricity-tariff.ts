@@ -82,11 +82,6 @@ export interface EnergyAppElectricityTariff {
      * these prices: a series that already contains the grid fee must not have
      * one added on top.
      *
-     * For a range in the past, the series comes from the tariff occupying the
-     * slot now and states no per-slot tariff. To settle past days across a tariff
-     * change, read `useElectricityPrices().getPrices({fromIso, untilIso})`, whose
-     * entries carry `EnyoEnergyPriceEntry.tariffType`.
-     *
      * @param direction - Which slot to price
      * @param range - The time range to cover
      * @returns Promise resolving to the price series, or `null` when none applies

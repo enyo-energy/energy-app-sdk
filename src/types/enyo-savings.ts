@@ -112,75 +112,20 @@ export interface EnyoSavingsCosts {
      */
     savingsFromArbitrage: number;
     /**
-     * The day's total saving against a household without generation, storage or
-     * energy management, split into the steps that produced it. Optional: reports
-     * from calculators that predate it carry none.
+     * What the same uncontrolled load would have cost a household without PV,
+     * battery or energy management: every kWh bought from the grid at the
+     * calculator's reference tariff, nothing fed in.
+     *
+     * Together with the other worlds it answers two questions:
+     * `referenceCost - optimizedCost` is the day's total saving (generation,
+     * tariff and control), and {@link savings} remains the part that is the
+     * energy management's alone. The reference tariff is an assumption of the
+     * calculator and travels in {@link EnyoDailySavingsReport.assumptions}.
+     *
+     * Optional: absent in reports from calculators that predate it, and on a day
+     * the calculator publishes no figure for.
      */
-    cascade?: EnyoSavingsCascade;
-}
-
-/**
- * The day's total saving against a reference household, split into the steps
- * that produced it. Each step adds one thing to the world before it:
- *
- * 1. **Reference household** — the same uncontrolled load, bought entirely from
- *    the grid at the reference tariff: no PV, no battery, no feed-in.
- * 2. **Generation** — the site's own PV and battery, still uncontrolled, still at
- *    the reference tariff.
- * 3. **Tariff** — the same uncontrolled site at the tariff that actually applied
- *    (this world is {@link EnyoSavingsCosts.baselineCost}).
- * 4. **Control** — the measured day ({@link EnyoSavingsCosts.optimizedCost}).
- *
- * The steps sum exactly (up to floating point):
- * `savingsFromGeneration + savingsFromTariff + savingsFromControl = totalSavings`,
- * `totalSavings = referenceCost − optimizedCost` and
- * `savingsFromControl = savings`.
- *
- * The reference tariff replaces the consumption price only: feed-in is credited
- * at the site's actual feed-in price in every step, so feed-in revenue lands in
- * {@link savingsFromGeneration} and never in {@link savingsFromTariff}. Which
- * consumption price the household buys at is the calculator's choice; see
- * {@link referenceConsumptionPricePerKwh}.
- *
- * All monetary fields are in {@link EnyoSavingsCosts.currency}. A calculator that
- * publishes no figure for the day — for example because its measured energy does
- * not balance — omits `cascade`. A `Low` confidence day stays out of rollups like
- * any other figure of the report.
- */
-export interface EnyoSavingsCascade {
-    /**
-     * What the uncontrolled load would have cost, bought entirely from the grid
-     * at the reference tariff.
-     */
-    referenceCost: number;
-    /**
-     * What PV and battery saved, uncontrolled, at the reference tariff: avoided
-     * import plus feed-in revenue. 0 on a site without generation or storage.
-     */
-    savingsFromGeneration: number;
-    /**
-     * What the tariff that applied saved over the reference tariff on the
-     * uncontrolled site. 0 when the reference tariff is the site's own tariff.
-     * May be negative.
-     */
-    savingsFromTariff: number;
-    /**
-     * What the energy management saved. Equal to {@link EnyoSavingsCosts.savings}.
-     * May be negative.
-     */
-    savingsFromControl: number;
-    /** The total saving: {@link referenceCost} minus {@link EnyoSavingsCosts.optimizedCost}. */
-    totalSavings: number;
-    /**
-     * The reference consumption price, per kWh, in {@link EnyoSavingsCosts.currency}:
-     * the time-weighted mean over the day's priced slots. When the reference is a
-     * flat price, this is that price. When the reference is the site's own tariff
-     * ({@link savingsFromTariff} is then 0), the price per slot is
-     * {@link EnyoDailySavingsSlot.consumptionPricePerKwh} and this mean alone does
-     * not recompute {@link referenceCost} — a consumption-weighted cost cannot be
-     * rebuilt from a time-weighted mean.
-     */
-    referenceConsumptionPricePerKwh: number;
+    referenceCost?: number;
 }
 
 /**

@@ -1483,8 +1483,6 @@ prices.onPriceChange((newPrice) => {
 });
 ```
 
-For a window in the past, `useElectricityPrices().getPrices({fromIso, untilIso})` reports `type` and `tariffId` of the tariff stored **now**. A slot priced by an earlier tariff says so in its own `tariffType`; read that when settling past days. The tariff API's `useElectricityTariff().getPrices(direction, range)` carries no per-slot tariff.
-
 #### `useNotification(): EnergyAppNotification`
 
 Send notifications to users. Every category must be registered before it is used; the host uses the category for the
@@ -2627,7 +2625,7 @@ Notes worth respecting when producing a report:
 - **Publish both worlds, never only the delta.** A lone savings number is unauditable and cannot be re-aggregated.
 - **Assumptions travel with the report.** The counterfactual rests on guesses; without them, changing a default silently rewrites history.
 - **`dayIso` is a local calendar date.** The IANA zone and the exact UTC bounds go alongside — anything assuming 96 buckets is wrong twice a year.
-- **The total saving is optional (`costs.cascade`).** It compares the day against a household without PV, battery or energy management, split into generation, tariff and control. The steps sum exactly to `totalSavings`, and `savingsFromControl` equals `savings`.
+- **The reference world is optional (`costs.referenceCost`).** It is the same uncontrolled load without PV, battery or energy management, bought at the calculator's reference tariff. `referenceCost - optimizedCost` is the total saving; `savings` stays the energy management's own part. Publish the reference tariff in `assumptions`.
 - **Per-slot detail (`slots`) is opt-in.** Settlement is stateless, so the app can regenerate it on demand; only publish it for days under investigation.
 - **Units follow the platform:** energy in Wh, power in W, prices per kWh, currency as `EnyoCurrencyEnum`.
 
