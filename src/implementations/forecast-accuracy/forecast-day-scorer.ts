@@ -113,10 +113,12 @@ const LEAD_MS: Record<EnyoForecastLeadEnum, number> = {
     [EnyoForecastLeadEnum.OneHour]: HOUR_MS,
     [EnyoForecastLeadEnum.FifteenMinutes]: 15 * MINUTE_MS,
 };
-/** Slots further ahead of the issue time than this are ignored; bounds memory against unbounded forecasts. */
+/**
+ * Slots further ahead of the issue time than this are ignored; bounds memory against unbounded
+ * forecasts. It is also the only bound of day-ahead: which forecast that lane takes is decided by
+ * the slot's local midnight, not by how far ahead the forecast was issued.
+ */
 const MAX_HORIZON_MS = 8 * 24 * HOUR_MS;
-/** Day-ahead takes the forecast held at the slot's local midnight, so never more than 25 h (a DST day) ahead. */
-const MAX_DAY_AHEAD_MS = 25 * HOUR_MS;
 /** A parked forecast that never got a measurement (a missed reading, a restart) is dropped after this. */
 const PARKED_RETENTION_MS = 48 * HOUR_MS;
 /** Days still collecting slots that are kept at most, should the app never take them. Oldest are dropped. */
@@ -255,7 +257,7 @@ export class ForecastDayScorer {
             if (aheadMs < 0 || aheadMs > MAX_HORIZON_MS) continue;
             for (const lead of this.leads) {
                 if (lead === EnyoForecastLeadEnum.DayAhead) {
-                    if (aheadMs <= MAX_DAY_AHEAD_MS) this.parkDayAhead(seriesKey, startMs, slot.value, issuedAtMs, issueDay);
+                    this.parkDayAhead(seriesKey, startMs, slot.value, issuedAtMs, issueDay);
                 } else if (aheadMs >= LEAD_MS[lead]) {
                     this.park(seriesKey, startMs, lead, slot.value, issuedAtMs, 'latest');
                 }
@@ -429,6 +431,9 @@ export class ForecastDayScorer {
      * before that midnight. Only when there was none (the series started during the day) does the
      * first forecast issued on the day stand in. So the 00:00 slot is covered like every other slot,
      * and day-ahead is never closer to the slot than the forecast held at midnight.
+     *
+     * Only the local days decide, never how far ahead the forecast was issued: a forecast issued at
+     * 21:00 is 25 h 45 min ahead of the 22:45 slot the next day and still the one held at midnight.
      */
     private parkDayAhead(seriesKey: SeriesKey, startMs: number, value: number, issuedAtMs: number, issueDay: DayNumber): void {
         const slotDay = this.dayOf(startMs);
@@ -533,6 +538,7 @@ export class ForecastDayScorer {
         }
     }
 
+    /** Turns one lane's running score into the {@link EnyoForecastDayScore} of its day, series and lead. */
     private toScore(day: DayNumber, seriesKey: SeriesKey, lead: EnyoForecastLeadEnum, lane: LaneAccumulator): EnyoForecastDayScore {
         const score: EnyoForecastDayScore = {
             forecastType: this.forecastType,
@@ -609,6 +615,7 @@ export class ForecastDayScorer {
         };
     }
 
+    /** Aligns an instant down to the start of its slot. */
     private align(ms: number): number {
         return Math.floor(ms / this.slotMs) * this.slotMs;
     }
@@ -639,6 +646,7 @@ export class ForecastDayScorer {
         return all.includes(undefined) ? [undefined, ...appliances] : appliances;
     }
 
+    /** A deep copy of one slot's parked forecasts, in canonical lead order (for {@link toJSON}). */
     private static copyParked(slot: ParkedSlot): ParkedSlot {
         const copy: ParkedSlot = {};
         for (const lead of FORECAST_ACCURACY_LEADS) {
@@ -648,6 +656,7 @@ export class ForecastDayScorer {
         return copy;
     }
 
+    /** A deep copy of one lane's running score (for {@link toJSON}). */
     private static copyLane(lane: LaneAccumulator): LaneAccumulator {
         return {
             slots: lane.slots,
@@ -661,6 +670,7 @@ export class ForecastDayScorer {
         };
     }
 
+    /** Whether `value` is a plain object (narrows `unknown` when reading persisted state). */
     private static isRecord(value: unknown): value is Record<string, unknown> {
         return typeof value === 'object' && value !== null && !Array.isArray(value);
     }
@@ -671,6 +681,7 @@ export class ForecastDayScorer {
         return typeof value === 'string' ? value : null;
     }
 
+    /** Reads a persisted lane's running score; `undefined` when it is malformed. */
     private static readLane(value: unknown): LaneAccumulator | undefined {
         if (!ForecastDayScorer.isRecord(value)) return undefined;
         const {slots, forecastSum, actualSum, absErrorSum, hourlyErrorSum, hourlyCount} = value;

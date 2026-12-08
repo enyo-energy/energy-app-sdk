@@ -64,6 +64,35 @@ describe('ForecastDayScorer', () => {
             expect(forecastKwh(score)).toBe(0.02);
         });
 
+        it('keeps a forecast issued at 21:00 the evening before for the late slots of the next day', () => {
+            const scorer = new ForecastDayScorer({...pvOptions, timeZone: 'Europe/Berlin', leads: [DayAhead]});
+            const issuedA = at('2026-06-09T21:00:00+02:00');
+            scorer.noteForecast('inv-1', slots(issuedA, issuedA + 48 * HOUR_MS, 1000), issuedA);
+            const issuedB = at('2026-06-10T00:00:00+02:00');
+            scorer.noteForecast('inv-1', slots(issuedB, issuedB + 48 * HOUR_MS, 5000), issuedB);
+            for (const time of ['12:45', '21:45', '22:45', '23:45']) {
+                scorer.settle('inv-1', at(`2026-06-10T${time}:00+02:00`), 1000);
+            }
+            const [score] = scorer.takeCompletedDays(at('2026-06-11T00:15:00+02:00'));
+            expect(score.scoredSlots).toBe(4);
+            expect(forecastKwh(score)).toBe(1);
+        });
+
+        it('keeps the 23:00 forecast for the late slots of the 25-hour autumn day', () => {
+            const scorer = new ForecastDayScorer({...pvOptions, leads: [DayAhead]});
+            const dayStart = at('2026-10-25T00:00:00+02:00');
+            const dayEnd = at('2026-10-26T00:00:00+01:00');
+            // hourly forecasts: 100 W before the autumn day, 500 W issued on it
+            for (let issued = at('2026-10-24T12:00:00+02:00'); issued < dayEnd; issued += HOUR_MS) {
+                scorer.noteForecast('inv-1', slots(issued, issued + 30 * HOUR_MS, issued < dayStart ? 100 : 500), issued);
+            }
+            const late = [at('2026-10-25T23:15:00+01:00'), at('2026-10-25T23:30:00+01:00'), at('2026-10-25T23:45:00+01:00')];
+            for (const start of late) scorer.settle('inv-1', start, 100);
+            const [score] = scorer.takeCompletedDays(at('2026-10-26T00:15:00+01:00'));
+            expect(score.scoredSlots).toBe(3);
+            expect(forecastKwh(score)).toBe(0.075);
+        });
+
         it('covers the 00:00 slot in day-ahead like every other lane', () => {
             const dayStart = at('2026-12-04T00:00:00+01:00');
             const dayEnd = at('2026-12-05T00:00:00+01:00');
