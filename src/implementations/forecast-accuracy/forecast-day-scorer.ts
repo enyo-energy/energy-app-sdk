@@ -148,7 +148,7 @@ const ascending = (a: number, b: number): number => a - b;
 /**
  * Scores an energy app's forecasts against what was measured, per local day, lead time and
  * series, and turns the result into {@link EnyoForecastDayScore}s for
- * `energyApp.useForecastAccuracy().publishDayScores()`.
+ * `energyApp.useDiagnostics().publishForecastAccuracy()`.
  *
  * How it works:
  *
@@ -163,8 +163,9 @@ const ascending = (a: number, b: number): number => a - b;
  *    are compared with the measurement and folded into the slot's local day. A slot the app judges
  *    not meaningful (`informative = false`, e.g. a curtailed PV slot) is dropped from every lane,
  *    so all lanes are scored on the same slots.
- * 3. Now and then (e.g. hourly) the app calls {@link takeCompletedDays} and publishes the result.
- *    Each completed local day is returned once and then forgotten.
+ * 3. Now and then (e.g. hourly) the app calls {@link takeCompletedDays} and publishes the result
+ *    as a daily summary. Each completed local day is returned once and then forgotten.
+ *    {@link peekCurrentDay} returns the day still running, for a live report, without forgetting it.
  *
  * The scorer is deterministic, keeps its memory bounded and can be persisted with
  * {@link toJSON} / {@link fromJSON} so a restart does not lose a half-scored day.
@@ -185,8 +186,13 @@ const ascending = (a: number, b: number): number => a - b;
  * scorer.settle(inverterId, slotStartMs, measuredMeanW, !curtailed);
  *
  * // e.g. hourly
- * const scores = scorer.takeCompletedDays(Date.now());
- * if (scores.length > 0) energyApp.useForecastAccuracy().publishDayScores(scores);
+ * const now = Date.now();
+ * const diagnostics = energyApp.useDiagnostics();
+ * const scores = scorer.takeCompletedDays(now);
+ * if (scores.length > 0) diagnostics.publishForecastAccuracy({mode: EnyoAccuracyReportModeEnum.DailySummary, scores});
+ * diagnostics.publishForecastAccuracy({
+ *     mode: EnyoAccuracyReportModeEnum.Live, scores: scorer.peekCurrentDay(now), asOfIso: new Date(now).toISOString(),
+ * });
  * await energyApp.useStorage().save('pv-scorer', scorer.toJSON());
  * ```
  */
@@ -306,16 +312,47 @@ export class ForecastDayScorer {
      * {@link FORECAST_ACCURACY_LEADS} (`day-ahead`, `24h`, `12h`, `6h`, `1h`, `15min`).
      *
      * @param nowMs - The current time, ms since epoch.
-     * @returns The scores ready for `useForecastAccuracy().publishDayScores()`; empty when no day completed.
+     * @returns The scores ready for a daily summary via `useDiagnostics().publishForecastAccuracy()`; empty when no day completed.
      */
     takeCompletedDays(nowMs: number): EnyoForecastDayScore[] {
         if (!Number.isFinite(nowMs)) return [];
         const boundary = this.dayOf(nowMs - this.slotMs);
         if (this.completedBefore === undefined || boundary > this.completedBefore) this.completedBefore = boundary;
 
-        const scores: EnyoForecastDayScore[] = [];
         const completed = [...this.days.keys()].filter((day) => day < boundary).sort(ascending);
-        for (const day of completed) {
+        const scores = this.scoresOf(completed);
+        for (const day of completed) this.days.delete(day);
+
+        this.pruneParked(nowMs - PARKED_RETENTION_MS, nowMs, boundary);
+        return scores;
+    }
+
+    /**
+     * Returns the scores of the local day still running — the slots settled so far — without
+     * forgetting anything, for a live report
+     * (`publishForecastAccuracy({mode: EnyoAccuracyReportModeEnum.Live, ...})`). Call it as often
+     * as useful; the final scores still come from {@link takeCompletedDays} once the day is over.
+     *
+     * "Still running" means every day {@link takeCompletedDays} would not return yet at `nowMs`:
+     * normally only today, and also yesterday during the first slot after midnight. Same order
+     * and shape as {@link takeCompletedDays}; days without any scored slot produce no score.
+     *
+     * @param nowMs - The current time, ms since epoch.
+     * @returns The scores of the running day so far; empty when nothing was scored yet.
+     */
+    peekCurrentDay(nowMs: number): EnyoForecastDayScore[] {
+        if (!Number.isFinite(nowMs)) return [];
+        const boundary = this.dayOf(nowMs - this.slotMs);
+        const running = [...this.days.keys()]
+            .filter((day) => day >= boundary && (this.completedBefore === undefined || day >= this.completedBefore))
+            .sort(ascending);
+        return this.scoresOf(running);
+    }
+
+    /** The scores of the given days, sorted by day, then series (house-wide first), then lead. */
+    private scoresOf(days: DayNumber[]): EnyoForecastDayScore[] {
+        const scores: EnyoForecastDayScore[] = [];
+        for (const day of days) {
             const bySeries = this.days.get(day)!;
             for (const seriesKey of ForecastDayScorer.sortedSeries(bySeries.keys())) {
                 const byLead = bySeries.get(seriesKey)!;
@@ -324,10 +361,7 @@ export class ForecastDayScorer {
                     if (lane !== undefined && lane.slots > 0) scores.push(this.toScore(day, seriesKey, lead, lane));
                 }
             }
-            this.days.delete(day);
         }
-
-        this.pruneParked(nowMs - PARKED_RETENTION_MS, nowMs, boundary);
         return scores;
     }
 

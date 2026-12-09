@@ -1,7 +1,7 @@
 import {EnergyAppApplianceTypeEnum} from "../energy-app-appliance-type.enum.js";
 import {EnyoApplianceTypeEnum} from "./enyo-appliance.js";
 import {EnyoCurrencyEnum} from "./enyo-currency.js";
-import {EnyoChargeModeEnum, EnyoDataBusMessageEnum} from "./enyo-data-bus-value.js";
+import {EnyoChargeModeEnum, EnyoDataBusMessageEnum, EnyoGridOperatorLimitTypeEnum} from "./enyo-data-bus-value.js";
 import type {EnyoDataBusCommandReason} from "./enyo-data-bus-value.js";
 import {EnyoAirConditioningApplianceModeEnum} from "./enyo-air-conditioning-appliance.js";
 
@@ -590,6 +590,26 @@ export enum EnyoEnergyManagerCycleOutcomeEnum {
 }
 
 /**
+ * What started an energy-manager cycle, reported in
+ * {@link EnyoEnergyManagerCycleDiagnostics.trigger}. When several causes
+ * coincide, report the one that made the cycle run now rather than later.
+ */
+export enum EnyoEnergyManagerCycleTriggerEnum {
+    /** The regular planning interval elapsed. */
+    Timer = 'timer',
+    /** First cycle after the energy manager started. */
+    Startup = 'startup',
+    /** New or changed electricity prices arrived. */
+    PriceUpdate = 'price-update',
+    /** An appliance appeared, disappeared, or changed state or settings (e.g. a car plugged in). */
+    ApplianceChange = 'appliance-change',
+    /** The user asked for something, e.g. a charge-now request or a changed energy-manager setting. */
+    UserRequest = 'user-request',
+    /** A grid operator limitation started, changed or ended. */
+    GridLimitationChange = 'grid-limitation-change',
+}
+
+/**
  * The discrete phases an energy-manager cycle progresses through. Each
  * phase's wall-clock duration is reported in
  * {@link EnyoEnergyManagerPhaseDuration}.
@@ -664,6 +684,13 @@ export interface EnyoEnergyManagerForecastUsage {
     durationMs: number;
     /** Whether the call succeeded. `false` should be paired with an entry in `issues`. */
     ok: boolean;
+    /**
+     * Age of the forecast the cycle used, in seconds: time from when the
+     * forecast was computed to the cycle's start. Large values mean the cycle
+     * planned on an old forecast, e.g. because the forecaster serves a cache or
+     * its last refresh failed. Omit when unknown.
+     */
+    ageSeconds?: number;
 }
 
 /**
@@ -834,6 +861,74 @@ export interface EnyoEnergyManagerIssue {
     message: string;
     /** Optional appliance the issue is scoped to. */
     applianceId?: string;
+    /**
+     * How often this issue (same `severity`, `code` and `applianceId`)
+     * occurred in the cycle, when the publisher merged repeats into one entry.
+     * Positive integer; omitted means `1`. Merging keeps the list short under
+     * the per-cycle cap.
+     */
+    count?: number;
+}
+
+/**
+ * How current the inputs of an energy-manager cycle were when it started —
+ * reported in {@link EnyoEnergyManagerCycleDiagnostics.inputFreshness}, so a
+ * plan built on stale data can be told apart from a bad plan.
+ *
+ * Forecast ages are reported per forecaster call in
+ * {@link EnyoEnergyManagerForecastUsage.ageSeconds}. Every field is optional:
+ * omit what the energy manager does not track.
+ */
+export interface EnyoEnergyManagerInputFreshness {
+    /**
+     * Age of the electricity prices the cycle used, in seconds: time from when
+     * the energy manager last received prices to the cycle's start.
+     */
+    pricesAgeSeconds?: number;
+    /**
+     * ISO 8601 end of the last price period known at the cycle's start. When
+     * it lies before the end of the planning horizon, the later part of the
+     * plan had no prices to work with.
+     */
+    pricesKnownUntilIso?: string;
+    /**
+     * The appliance whose state was the oldest the cycle used (e.g. the last
+     * meter or SoC reading), and how old it was. Only the single oldest one is
+     * reported; omit it when every state was current.
+     */
+    stalestApplianceState?: EnyoEnergyManagerStaleApplianceState;
+}
+
+/**
+ * The oldest appliance state an energy-manager cycle planned with, see
+ * {@link EnyoEnergyManagerInputFreshness.stalestApplianceState}.
+ */
+export interface EnyoEnergyManagerStaleApplianceState {
+    /** ID of the appliance. */
+    applianceId: string;
+    /** Age of its latest state at the cycle's start, in seconds. */
+    ageSeconds: number;
+}
+
+/**
+ * A grid operator limitation the energy manager planned around in a cycle
+ * (§14a EnWG consumption cap, or a feed-in cap), reported in
+ * {@link EnyoEnergyManagerCycleDiagnostics.gridLimitations}. It mirrors the
+ * `GridOperatorPowerLimitationV1` / `GridOperatorPowerProductionLimitationV1`
+ * command the energy manager received, so a plan that looks too cautious can
+ * be traced to the limit that caused it.
+ */
+export interface EnyoEnergyManagerGridLimitation {
+    /** Whether the limit caps grid consumption or feed-in. */
+    type: EnyoGridOperatorLimitTypeEnum;
+    /** The limit in watts, as received from the grid operator (`powerLimitationW`). */
+    limitW: number;
+    /** ISO 8601 timestamp when the limit came into force, if known. */
+    sinceIso?: string;
+    /** ISO 8601 timestamp when the limit ends, as received (`endTimestampIso`). */
+    untilIso?: string;
+    /** ID of the command message that set the limit, for correlation. */
+    commandMessageId?: string;
 }
 
 /**
@@ -855,6 +950,21 @@ export interface EnyoEnergyManagerCycleDiagnostics {
     outcome: EnyoEnergyManagerCycleOutcomeEnum;
     /** Required when `outcome` is `Skipped` or `Failed`; explains the reason. */
     outcomeReason?: string;
+    /** What started this cycle. Optional so older publishers stay valid. */
+    trigger?: EnyoEnergyManagerCycleTriggerEnum;
+    /**
+     * Number of this cycle since the energy manager started: `1` for the first
+     * cycle, counting up by one per cycle. A gap means published diagnostics
+     * were lost; a drop back to `1` means a restart.
+     */
+    cycleSequence?: number;
+    /**
+     * Version of the energy manager's planning logic, e.g. `'2026.12-a'`, so
+     * the fleet can compare behaviour before and after a change. Bump it when
+     * the planning behaviour changes; the host already records the app version
+     * separately.
+     */
+    strategyVersion?: string;
 
     /** Total wall-clock duration of the cycle, in milliseconds. Non-negative finite. */
     totalDurationMs: number;
@@ -902,6 +1012,14 @@ export interface EnyoEnergyManagerCycleDiagnostics {
      * or `Failed`).
      */
     plannedHorizonMinutes: number;
+
+    /** How current the cycle's inputs were when it started. Optional. */
+    inputFreshness?: EnyoEnergyManagerInputFreshness;
+    /**
+     * Grid operator limitations in force during the cycle. An empty array
+     * means none was in force; omitted means the publisher does not report it.
+     */
+    gridLimitations?: EnyoEnergyManagerGridLimitation[];
 
     /**
      * Issues encountered while running this cycle. Bounded by the

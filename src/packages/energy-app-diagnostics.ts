@@ -1,11 +1,22 @@
 import {EnyoEnergyManagerCycleDiagnostics} from "../types/enyo-diagnostics.js";
 import {EnyoCategoryFlexibilityDiagnostics} from "../types/enyo-flexibility-announcement.js";
+import type {
+    EnyoForecastAccuracyReport,
+    EnyoHeatCurveOptimizationAccuracyReport,
+} from "../types/enyo-forecast-accuracy.js";
 
 /**
- * Interface for submitting operational diagnostics from the energy
- * manager. Today this surface exposes a per-cycle telemetry publisher
- * and a category-flexibility publisher; further diagnostics publishers
- * can be added here as the EM grows new observability needs.
+ * Interface for submitting operational diagnostics, forwarded by the
+ * platform to the cloud for fleet monitoring. Every diagnostics publisher
+ * lives here, each with its own typed payload:
+ *
+ * - {@link publishCycleDiagnostics}: the health of the energy manager's planning loop.
+ * - {@link publishCategoryFlexibility}: the flexibility negotiation behind the plan.
+ * - {@link publishForecastAccuracy}: how well an app's forecasts matched the measurements.
+ * - {@link publishHeatCurveOptimizationAccuracy}: how the heating-curve optimisation did.
+ *
+ * Both accuracy methods take a daily summary of finished days or a live
+ * report of the day still running, see `EnyoAccuracyReportModeEnum`.
  *
  * This interface is intentionally complementary to
  * `EnergyAppEnergyManager.publishForecast`, which ships the *plan*
@@ -68,6 +79,15 @@ export interface EnergyAppDiagnostics {
      *          sinceIso: '2026-10-23T08:00:00.000Z'},
      *     ],
      *     plannedHorizonMinutes: 360,
+     *     trigger: EnyoEnergyManagerCycleTriggerEnum.Timer,
+     *     cycleSequence: 1287,
+     *     strategyVersion: '2026.12-a',
+     *     inputFreshness: {
+     *         pricesAgeSeconds: 2400,
+     *         pricesKnownUntilIso: '2026-11-15T23:00:00.000Z',
+     *         stalestApplianceState: {applianceId: 'battery-1', ageSeconds: 40},
+     *     },
+     *     gridLimitations: [],
      *     issues: [],
      * });
      * ```
@@ -159,4 +179,51 @@ export interface EnergyAppDiagnostics {
      * ```
      */
     publishCategoryFlexibility(flexibility: EnyoCategoryFlexibilityDiagnostics): void;
+
+    /**
+     * Publishes how well the app's forecasts matched what was measured, one
+     * score per forecast series, local day and lead time. Build the scores
+     * with `ForecastDayScorer`.
+     *
+     * - `mode: DailySummary`: the final scores of finished days, from
+     *   `takeCompletedDays()`. Re-sending replaces the earlier scores, so it is
+     *   safe after a restart.
+     * - `mode: Live`: the day still running, from `peekCurrentDay()`, with
+     *   `asOfIso`. Republish as often as useful (e.g. hourly); the daily
+     *   summary replaces it once the day is over.
+     *
+     * Open to every app that forecasts, not only the energy manager.
+     *
+     * @param report - The scores and whether they are final or live.
+     *
+     * @example
+     * ```typescript
+     * const diagnostics = energyApp.useDiagnostics();
+     * const now = Date.now();
+     * const finished = scorer.takeCompletedDays(now);
+     * if (finished.length > 0) {
+     *     diagnostics.publishForecastAccuracy({mode: EnyoAccuracyReportModeEnum.DailySummary, scores: finished});
+     * }
+     * diagnostics.publishForecastAccuracy({
+     *     mode: EnyoAccuracyReportModeEnum.Live,
+     *     scores: scorer.peekCurrentDay(now),
+     *     asOfIso: new Date(now).toISOString(),
+     * });
+     * ```
+     */
+    publishForecastAccuracy(report: EnyoForecastAccuracyReport): void;
+
+    /**
+     * Publishes how the heating-curve optimisation did, one entry per heating
+     * circuit and local day: the offset heated with, room against target,
+     * outdoor temperature and estimated saving.
+     *
+     * - `mode: DailySummary`: the final entries of finished days. Re-sending
+     *   replaces the earlier entries.
+     * - `mode: Live`: the day still running, judged on the part of the day so
+     *   far, with `asOfIso`. The daily summary replaces it once the day is over.
+     *
+     * @param report - The entries and whether they are final or live.
+     */
+    publishHeatCurveOptimizationAccuracy(report: EnyoHeatCurveOptimizationAccuracyReport): void;
 }

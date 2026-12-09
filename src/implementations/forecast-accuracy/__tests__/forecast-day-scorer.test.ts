@@ -398,6 +398,42 @@ describe('ForecastDayScorer', () => {
         });
     });
 
+    describe('peekCurrentDay', () => {
+        const noon = at('2026-12-01T12:00:00+01:00');
+
+        function scorerWithTwoSlots() {
+            const scorer = new ForecastDayScorer({...pvOptions, leads: [DayAhead]});
+            scorer.noteForecast('inv-1', slots(noon, noon + 2 * SLOT_MS, 1000), at('2026-12-01T00:00:00+01:00'));
+            return scorer;
+        }
+
+        it('returns the running day so far without forgetting it', () => {
+            const scorer = scorerWithTwoSlots();
+            scorer.settle('inv-1', noon, 1000);
+            const live = scorer.peekCurrentDay(at('2026-12-01T12:30:00+01:00'));
+            expect(live.map((score) => [score.day, score.scoredSlots])).toEqual([[20261201, 1]]);
+            expect(forecastKwh(live[0])).toBe(0.25);
+
+            scorer.settle('inv-1', noon + SLOT_MS, 1000);
+            expect(scorer.peekCurrentDay(at('2026-12-01T13:00:00+01:00'))[0]?.scoredSlots).toBe(2);
+
+            const final = scorer.takeCompletedDays(at('2026-12-02T00:15:00+01:00'));
+            expect(final.map((score) => [score.day, score.scoredSlots])).toEqual([[20261201, 2]]);
+        });
+
+        it('stops returning a day once takeCompletedDays would return it', () => {
+            const scorer = scorerWithTwoSlots();
+            scorer.settle('inv-1', noon, 1000);
+            expect(scorer.peekCurrentDay(at('2026-12-02T00:10:00+01:00'))).toHaveLength(1);
+            expect(scorer.peekCurrentDay(at('2026-12-02T00:15:00+01:00'))).toEqual([]);
+            expect(scorer.takeCompletedDays(at('2026-12-02T00:15:00+01:00'))).toHaveLength(1);
+        });
+
+        it('is empty before anything was scored', () => {
+            expect(scorerWithTwoSlots().peekCurrentDay(at('2026-12-01T12:05:00+01:00'))).toEqual([]);
+        });
+    });
+
     describe('toJSON / fromJSON', () => {
         const midnight = at('2026-12-01T00:00:00+01:00');
         const options: ForecastDayScorerOptions = {...pvOptions, forecastType: EnyoForecastAccuracyTypeEnum.HomeConsumption};
