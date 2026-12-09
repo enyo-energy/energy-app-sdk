@@ -4,6 +4,7 @@ import {
     EnyoDataBusCommandReasonCategoryEnum,
     EnyoDataBusCommandReasonTypeEnum,
     EnyoDataBusMessageEnum,
+    EnyoGridOperatorLimitTypeEnum,
 } from '../../../types/enyo-data-bus-value.js';
 import {
     EnyoApplianceSteeringReasonCodeEnum,
@@ -12,6 +13,7 @@ import {
     EnyoEnergyManagerCycleDiagnostics,
     EnyoEnergyManagerCycleOutcomeEnum,
     EnyoEnergyManagerCyclePhaseEnum,
+    EnyoEnergyManagerCycleTriggerEnum,
     EnyoEnergyManagerForecastTypeEnum,
     EnyoEnergyManagerIssueSeverityEnum,
 } from '../../../types/enyo-diagnostics.js';
@@ -430,5 +432,66 @@ describe('validateEnergyManagerCycleDiagnostics — applianceSteering', () => {
                 baseCycle({applianceSteering: [steering({sinceIso: '2026-06-10T12:00:01.000Z'})]}),
             ),
         ).toThrow(/must not be after cycleCompletedAtIso/);
+    });
+});
+
+describe('validateEnergyManagerCycleDiagnostics: trigger, freshness and grid limitations', () => {
+    const {Consumption, Production} = EnyoGridOperatorLimitTypeEnum;
+
+    it('accepts a cycle with every new field filled', () => {
+        expect(() => validateEnergyManagerCycleDiagnostics(baseCycle({
+            trigger: EnyoEnergyManagerCycleTriggerEnum.PriceUpdate,
+            cycleSequence: 42,
+            strategyVersion: '2026.12-a',
+            forecastsConsumed: [{
+                forecastType: EnyoEnergyManagerForecastTypeEnum.PvProduction, durationMs: 120, ok: true, ageSeconds: 900,
+            }],
+            inputFreshness: {
+                pricesAgeSeconds: 3600,
+                pricesKnownUntilIso: '2026-06-11T22:00:00.000Z',
+                stalestApplianceState: {applianceId: 'battery-1', ageSeconds: 45},
+            },
+            gridLimitations: [
+                {type: Consumption, limitW: 4200, sinceIso: '2026-06-10T11:00:00.000Z', untilIso: '2026-06-10T13:00:00.000Z', commandMessageId: 'msg-1'},
+                {type: Production, limitW: 0},
+            ],
+            issues: [{
+                severity: EnyoEnergyManagerIssueSeverityEnum.Warning, code: 'forecast-fetch-failed', message: 'timeout', count: 3,
+            }],
+        }))).not.toThrow();
+    });
+
+    it('accepts an empty grid limitation list', () => {
+        expect(() => validateEnergyManagerCycleDiagnostics(baseCycle({gridLimitations: []}))).not.toThrow();
+    });
+
+    it.each([
+        ['an unknown trigger', {trigger: 'cron' as EnyoEnergyManagerCycleTriggerEnum}, /trigger is invalid/],
+        ['cycleSequence 0', {cycleSequence: 0}, /cycleSequence=0 must be a positive integer/],
+        ['a fractional cycleSequence', {cycleSequence: 1.5}, /cycleSequence=1.5/],
+        ['an empty strategyVersion', {strategyVersion: ''}, /strategyVersion must be a non-empty string/],
+        ['a negative forecast age', {
+            forecastsConsumed: [{forecastType: EnyoEnergyManagerForecastTypeEnum.PvProduction, durationMs: 1, ok: true, ageSeconds: -1}],
+        }, /forecastsConsumed\[0\]\.ageSeconds/],
+        ['a negative prices age', {inputFreshness: {pricesAgeSeconds: -5}}, /inputFreshness\.pricesAgeSeconds/],
+        ['an invalid pricesKnownUntilIso', {inputFreshness: {pricesKnownUntilIso: 'tomorrow'}}, /pricesKnownUntilIso is not a valid ISO/],
+        ['a stale state without appliance', {
+            inputFreshness: {stalestApplianceState: {applianceId: '', ageSeconds: 3}},
+        }, /stalestApplianceState\.applianceId/],
+        ['a negative limit', {gridLimitations: [{type: Consumption, limitW: -1}]}, /gridLimitations\[0\]\.limitW/],
+        ['an unknown limit type', {
+            gridLimitations: [{type: 'both' as EnyoGridOperatorLimitTypeEnum, limitW: 1}],
+        }, /gridLimitations\[0\]\.type is invalid/],
+        ['a limit that ends before it starts', {
+            gridLimitations: [{type: Consumption, limitW: 1, sinceIso: '2026-06-10T13:00:00.000Z', untilIso: '2026-06-10T12:00:00.000Z'}],
+        }, /must not be after untilIso/],
+        ['the same limit type twice', {
+            gridLimitations: [{type: Consumption, limitW: 1}, {type: Consumption, limitW: 2}],
+        }, /gridLimitations\[1\]\.type='consumption' is duplicated/],
+        ['an issue count of 0', {
+            issues: [{severity: EnyoEnergyManagerIssueSeverityEnum.Error, code: 'x', message: 'y', count: 0}],
+        }, /issues\[0\]\.count=0 must be a positive integer/],
+    ] as [string, Partial<EnyoEnergyManagerCycleDiagnostics>, RegExp][])('rejects %s', (_name, overrides, error) => {
+        expect(() => validateEnergyManagerCycleDiagnostics(baseCycle(overrides))).toThrow(error);
     });
 });

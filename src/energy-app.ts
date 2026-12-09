@@ -64,6 +64,7 @@ import {EnergyAppVacations} from "./packages/energy-app-vacations.js";
 import {EnergyAppTimeseriesStore} from "./packages/energy-app-timeseries-store.js";
 import {EnergyAppForecastAccuracy} from "./packages/energy-app-forecast-accuracy.js";
 import {NoOpForecastAccuracy} from "./implementations/forecast-accuracy/no-op-forecast-accuracy.js";
+import {EnyoAccuracyReportModeEnum} from "./types/enyo-forecast-accuracy.js";
 import {UseFetchOptions} from "./types/enyo-fetch.js";
 
 /**
@@ -452,13 +453,40 @@ export class EnergyApp implements EnyoEnergyAppSdk {
     }
 
     /**
-     * Gets the Diagnostics API for submitting energy manager diagnostics data.
-     * Allows energy managers to report current state, forecast, and control plan
-     * for internal processing and analysis.
+     * Gets the Diagnostics API: the energy manager's cycle diagnostics and
+     * category flexibility, and every app's forecast accuracy and heating-curve
+     * optimisation accuracy. The platform forwards all of it to the cloud for
+     * fleet monitoring.
+     *
+     * Safe on older platforms whose diagnostics package does not have the
+     * accuracy methods yet: daily summaries are then forwarded to the
+     * platform's forecast-accuracy package, or dropped (a warning is logged
+     * once) when the platform has neither. Live reports are dropped there,
+     * because the older package cannot tell them from final ones.
      * @returns The Diagnostics API instance
      */
     public useDiagnostics(): EnergyAppDiagnostics {
-        return this.energyAppSdk.useDiagnostics();
+        // Older platforms return a diagnostics object without the forecast-accuracy
+        // methods, even though the type says otherwise.
+        const platform = this.energyAppSdk.useDiagnostics() as Partial<EnergyAppDiagnostics>;
+        if (typeof platform.publishForecastAccuracy === 'function'
+            && typeof platform.publishHeatCurveOptimizationAccuracy === 'function') {
+            return platform as EnergyAppDiagnostics;
+        }
+        return {
+            publishCycleDiagnostics: (cycle) => platform.publishCycleDiagnostics!(cycle),
+            publishCategoryFlexibility: (flexibility) => platform.publishCategoryFlexibility!(flexibility),
+            publishForecastAccuracy: (report) => {
+                if (report.mode === EnyoAccuracyReportModeEnum.DailySummary) {
+                    this.forecastAccuracyPackage().publishDayScores(report.scores);
+                }
+            },
+            publishHeatCurveOptimizationAccuracy: (report) => {
+                if (report.mode === EnyoAccuracyReportModeEnum.DailySummary) {
+                    this.forecastAccuracyPackage().publishHeatingCurveDays(report.days);
+                }
+            },
+        };
     }
 
     /**
@@ -834,8 +862,22 @@ export class EnergyApp implements EnyoEnergyAppSdk {
      * methods do nothing (a warning is logged once), so apps need no version
      * check.
      * @returns The Forecast Accuracy API instance
+     * @deprecated Use {@link useDiagnostics}: `publishForecastAccuracy()` and
+     *   `publishHeatCurveOptimizationAccuracy()` with
+     *   `EnyoAccuracyReportModeEnum.DailySummary` do the same.
      */
     public useForecastAccuracy(): EnergyAppForecastAccuracy {
+        return this.forecastAccuracyPackage();
+    }
+
+    /**
+     * The platform's forecast-accuracy package, or a {@link NoOpForecastAccuracy}
+     * (with a warning logged once) on a platform that does not provide it. Backs
+     * both {@link useForecastAccuracy} and the forecast-accuracy methods of
+     * {@link useDiagnostics} on older platforms.
+     * @returns The forecast-accuracy package to publish to
+     */
+    private forecastAccuracyPackage(): EnergyAppForecastAccuracy {
         // Older platforms do not provide this hook at all: the runtime object
         // lacks the method even though the type says otherwise.
         const runtime = this.energyAppSdk as Partial<EnyoEnergyAppSdk>;

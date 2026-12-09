@@ -2,6 +2,7 @@ import {EnyoApplianceTypeEnum} from '../../types/enyo-appliance.js';
 import {
     EnyoDataBusCommandReasonTypeEnum,
     EnyoDataBusMessageEnum,
+    EnyoGridOperatorLimitTypeEnum,
 } from '../../types/enyo-data-bus-value.js';
 import {
     EnyoApplianceSteeringReasonCodeEnum,
@@ -13,8 +14,11 @@ import {
     EnyoEnergyManagerCycleDiagnostics,
     EnyoEnergyManagerCycleOutcomeEnum,
     EnyoEnergyManagerCyclePhaseEnum,
+    EnyoEnergyManagerCycleTriggerEnum,
     EnyoEnergyManagerForecastTypeEnum,
     EnyoEnergyManagerForecastUsage,
+    EnyoEnergyManagerGridLimitation,
+    EnyoEnergyManagerInputFreshness,
     EnyoEnergyManagerIssue,
     EnyoEnergyManagerIssueSeverityEnum,
     EnyoEnergyManagerPhaseDuration,
@@ -54,6 +58,13 @@ const KEBAB_CASE_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  *    `reasonCodeEnum` is an {@link EnyoApplianceSteeringReasonCodeEnum} member; `ownerReason` is
  *    an `appliance-not-steerable` reason whose `context.steering.code`, when given, matches
  *    `reasonCodeEnum`.
+ *  - `trigger`, when given, is an {@link EnyoEnergyManagerCycleTriggerEnum} member;
+ *    `cycleSequence` is a positive integer; `strategyVersion` is a non-empty string.
+ *  - `forecastsConsumed[].ageSeconds` and the ages in `inputFreshness` are non-negative;
+ *    `inputFreshness.pricesKnownUntilIso` parses as ISO 8601.
+ *  - `gridLimitations`, when given: each `type` appears at most once, `limitW` is
+ *    non-negative, and `sinceIso` is not after `untilIso`.
+ *  - `issues[].count`, when given, is a positive integer.
  */
 export function validateEnergyManagerCycleDiagnostics(
     cycle: EnyoEnergyManagerCycleDiagnostics,
@@ -93,6 +104,16 @@ export function validateEnergyManagerCycleDiagnostics(
         throw new EnergyManagerDiagnosticsValidationError(
             'outcomeReason must be a string when provided.',
         );
+    }
+
+    if (cycle.trigger !== undefined) {
+        validateEnumValue(cycle.trigger, EnyoEnergyManagerCycleTriggerEnum, 'trigger');
+    }
+    if (cycle.cycleSequence !== undefined) {
+        validatePositiveInteger(cycle.cycleSequence, 'cycleSequence');
+    }
+    if (cycle.strategyVersion !== undefined) {
+        validateNonEmptyString(cycle.strategyVersion, 'strategyVersion');
     }
 
     validateNonNegativeFiniteNumber(cycle.totalDurationMs, 'totalDurationMs');
@@ -160,6 +181,25 @@ export function validateEnergyManagerCycleDiagnostics(
         'plannedHorizonMinutes',
     );
 
+    if (cycle.inputFreshness !== undefined) {
+        validateInputFreshness(cycle.inputFreshness, 'inputFreshness');
+    }
+
+    if (cycle.gridLimitations !== undefined) {
+        validateArray(cycle.gridLimitations, 'gridLimitations');
+        const typesSeen = new Set<EnyoGridOperatorLimitTypeEnum>();
+        for (let i = 0; i < cycle.gridLimitations.length; i++) {
+            const entry = cycle.gridLimitations[i]!;
+            validateGridLimitation(entry, `gridLimitations[${i}]`);
+            if (typesSeen.has(entry.type)) {
+                throw new EnergyManagerDiagnosticsValidationError(
+                    `gridLimitations[${i}].type='${entry.type}' is duplicated; each limit type may appear at most once.`,
+                );
+            }
+            typesSeen.add(entry.type);
+        }
+    }
+
     validateArray(cycle.issues, 'issues');
     for (let i = 0; i < cycle.issues.length; i++) {
         validateIssue(cycle.issues[i]!, `issues[${i}]`);
@@ -195,6 +235,67 @@ function validateForecastUsage(
         throw new EnergyManagerDiagnosticsValidationError(
             `${fieldName}.ok must be a boolean.`,
         );
+    }
+    if (entry.ageSeconds !== undefined) {
+        validateNonNegativeFiniteNumber(entry.ageSeconds, `${fieldName}.ageSeconds`);
+    }
+}
+
+/**
+ * Validates an {@link EnyoEnergyManagerInputFreshness} block.
+ *
+ * @param entry - The block to validate.
+ * @param fieldName - Path of the block in the payload, used in error messages.
+ */
+function validateInputFreshness(
+    entry: EnyoEnergyManagerInputFreshness,
+    fieldName: string,
+): void {
+    if (!entry || typeof entry !== 'object') {
+        throw new EnergyManagerDiagnosticsValidationError(`${fieldName} must be an object.`);
+    }
+    if (entry.pricesAgeSeconds !== undefined) {
+        validateNonNegativeFiniteNumber(entry.pricesAgeSeconds, `${fieldName}.pricesAgeSeconds`);
+    }
+    if (entry.pricesKnownUntilIso !== undefined) {
+        parseIsoOrThrow(entry.pricesKnownUntilIso, `${fieldName}.pricesKnownUntilIso`);
+    }
+    const stalest = entry.stalestApplianceState;
+    if (stalest !== undefined) {
+        if (!stalest || typeof stalest !== 'object') {
+            throw new EnergyManagerDiagnosticsValidationError(
+                `${fieldName}.stalestApplianceState must be an object when provided.`,
+            );
+        }
+        validateNonEmptyString(stalest.applianceId, `${fieldName}.stalestApplianceState.applianceId`);
+        validateNonNegativeFiniteNumber(stalest.ageSeconds, `${fieldName}.stalestApplianceState.ageSeconds`);
+    }
+}
+
+/**
+ * Validates one {@link EnyoEnergyManagerGridLimitation} entry.
+ *
+ * @param entry - The entry to validate.
+ * @param fieldName - Path of the entry in the payload, used in error messages.
+ */
+function validateGridLimitation(
+    entry: EnyoEnergyManagerGridLimitation,
+    fieldName: string,
+): void {
+    if (!entry || typeof entry !== 'object') {
+        throw new EnergyManagerDiagnosticsValidationError(`${fieldName} must be an object.`);
+    }
+    validateEnumValue(entry.type, EnyoGridOperatorLimitTypeEnum, `${fieldName}.type`);
+    validateNonNegativeFiniteNumber(entry.limitW, `${fieldName}.limitW`);
+    const sinceMs = entry.sinceIso !== undefined ? parseIsoOrThrow(entry.sinceIso, `${fieldName}.sinceIso`) : undefined;
+    const untilMs = entry.untilIso !== undefined ? parseIsoOrThrow(entry.untilIso, `${fieldName}.untilIso`) : undefined;
+    if (sinceMs !== undefined && untilMs !== undefined && sinceMs > untilMs) {
+        throw new EnergyManagerDiagnosticsValidationError(
+            `${fieldName}.sinceIso (${entry.sinceIso}) must not be after untilIso (${entry.untilIso}).`,
+        );
+    }
+    if (entry.commandMessageId !== undefined) {
+        validateNonEmptyString(entry.commandMessageId, `${fieldName}.commandMessageId`);
     }
 }
 
@@ -348,6 +449,27 @@ function validateIssue(entry: EnyoEnergyManagerIssue, fieldName: string): void {
                 `${fieldName}.applianceId must be a non-empty string when provided.`,
             );
         }
+    }
+    if (entry.count !== undefined) {
+        validatePositiveInteger(entry.count, `${fieldName}.count`);
+    }
+}
+
+/** Throws unless `value` is an integer of at least 1. */
+function validatePositiveInteger(value: number, fieldName: string): void {
+    if (!Number.isInteger(value) || value < 1) {
+        throw new EnergyManagerDiagnosticsValidationError(
+            `${fieldName}=${value} must be a positive integer.`,
+        );
+    }
+}
+
+/** Throws unless `value` is a non-empty string. */
+function validateNonEmptyString(value: unknown, fieldName: string): void {
+    if (typeof value !== 'string' || value.length === 0) {
+        throw new EnergyManagerDiagnosticsValidationError(
+            `${fieldName} must be a non-empty string.`,
+        );
     }
 }
 

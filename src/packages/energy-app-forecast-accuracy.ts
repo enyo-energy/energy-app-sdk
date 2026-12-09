@@ -9,6 +9,10 @@ import type {EnyoForecastDayScore, EnyoHeatingCurveDay} from "../types/enyo-fore
  * measurements the app already has.
  *
  * On a platform that does not offer this package yet, the methods do nothing.
+ *
+ * @deprecated Use `energyApp.useDiagnostics()`: its `publishForecastAccuracy()` and
+ *   `publishHeatCurveOptimizationAccuracy()` with `EnyoAccuracyReportModeEnum.DailySummary`
+ *   do the same. Kept so existing apps keep working.
  */
 export interface EnergyAppForecastAccuracy {
     /**

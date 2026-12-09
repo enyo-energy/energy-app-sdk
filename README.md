@@ -194,8 +194,8 @@ The SDK exposes several layered building blocks. Pick the one that matches the k
 | Sell one-time, monthly or yearly plans and check which ones the device has | [`useSubscriptions()`](#usesubscriptions-energyappsubscriptions) / [Subscription Plans](#subscription-plans) |
 | Ask for consents (installer or customer) and read who agreed to which version | [`useConsent()`](#useconsent-energyappconsent) |
 | Retrieve secrets from the developer org secret store | [`useSecretManager()`](#usesecretmanager-energyappsecretmanager) |
-| Submit energy-manager diagnostics | [`useDiagnostics()`](#usediagnostics-energyappdiagnostics) |
-| Report how well your forecasts matched reality (fleet monitoring) | [`useForecastAccuracy()`](#useforecastaccuracy-energyappforecastaccuracy) / `ForecastDayScorer` |
+| Submit diagnostics: energy-manager cycles and flexibility | [`useDiagnostics()`](#usediagnostics-energyappdiagnostics) |
+| Report how well your forecasts matched reality (fleet monitoring) | [`useDiagnostics()`](#forecast-accuracy) / `ForecastDayScorer` |
 | Register a weather / PV / dynamic-price forecast provider | [`useWeatherForecasting()`](#useweatherforecasting-energyappweatherforecasting) / [`usePvForecasting()`](#usepvforecasting-energyapppvforecasting) / [`useDynamicPriceForecast()`](#usedynamicpriceforecast-energyappdynamicpriceforecast) |
 | Read EPEX SPOT wholesale prices (incl. negative-price windows) | [`useEpexSpotPrices()`](#useepexspotprices-energyappepexspotprice) |
 | Manage electricity tariffs (default tariff, price per kWh) | [`useElectricityTariff()`](#useelectricitytariff-energyappelectricitytariff) |
@@ -2572,31 +2572,65 @@ Requires the `Timeseries` permission.
 
 #### `useDiagnostics(): EnergyAppDiagnostics`
 
-Energy-manager packages can submit their current state, forecast, and control plan to internal diagnostics for offline analysis. Fire-and-forget.
+Every diagnostics publisher lives here. The platform forwards each payload to the cloud for fleet monitoring. Fire-and-forget.
+
+| Method | Who calls it | What it carries |
+|---|---|---|
+| `publishCycleDiagnostics(cycle)` | energy manager, once per cycle | health of the planning loop (`EnyoEnergyManagerCycleDiagnostics`) |
+| `publishCategoryFlexibility(flexibility)` | energy manager, once per planning round | flexibility announced and granted per appliance category |
+| `publishForecastAccuracy(report)` | any app that forecasts | forecast accuracy per series, day and lead, see [Forecast accuracy](#forecast-accuracy) |
+| `publishHeatCurveOptimizationAccuracy(report)` | heating-curve optimisation | offset, room vs target, outdoor temperature and saving per heating circuit and day |
+
+Both accuracy methods take a report with a `mode` (`EnyoAccuracyReportModeEnum`):
+
+- **`DailySummary`**: the final report of finished local days. Re-sending replaces it, so it is safe after a restart.
+- **`Live`**: the day still running, scored so far, with `asOfIso`. Same shape as the daily summary. Republish as often as useful (e.g. hourly); each live report replaces the previous one, and the daily summary replaces it once the day is over.
+
+Validate a cycle with `validateEnergyManagerCycleDiagnostics(cycle)` before publishing. Besides outcome, phase durations, forecaster calls, commands, acknowledgements, appliance steering and issues, a cycle can say:
+
+- **why it ran and which one it was:** `trigger` (`EnyoEnergyManagerCycleTriggerEnum`: `timer`, `startup`, `price-update`, `appliance-change`, `user-request`, `grid-limitation-change`), `cycleSequence` (counts up from `1` per start, so gaps show lost publishes and a reset shows a restart) and `strategyVersion` (version of the planning logic).
+- **how current its inputs were:** `inputFreshness` (`pricesAgeSeconds`, `pricesKnownUntilIso`, `stalestApplianceState`) and `forecastsConsumed[].ageSeconds`, so a plan built on stale data can be told apart from a bad plan.
+- **which grid limits it planned around:** `gridLimitations`, one entry per limit type (§14a consumption cap, feed-in cap) with `limitW`, `sinceIso`, `untilIso`. An empty array means none was in force.
+- **repeated issues once:** `issues[].count` merges repeats of the same issue.
+
+The plan itself, with its estimated cost and savings, is published with `useEnergyManager().publishForecast()`, not here.
 
 ```typescript
-const diag = energyApp.useDiagnostics();
-diag.energyManagerDiagnostics(
-    { batterySoc: 47, gridPowerW: 1200 },
-    { pvNext24h: [...] },
-    { actions: [{ applianceId: 'battery-1', mode: 'charge', powerW: 3000 }] }
-);
+const cycle: EnyoEnergyManagerCycleDiagnostics = {
+    cycleStartedAtIso, cycleCompletedAtIso,
+    outcome: EnyoEnergyManagerCycleOutcomeEnum.Completed,
+    trigger: EnyoEnergyManagerCycleTriggerEnum.PriceUpdate,
+    cycleSequence: 1287,
+    strategyVersion: '2026.12-a',
+    totalDurationMs: 842,
+    phaseDurations, forecastsConsumed, commandsIssued, commandAcknowledgements,
+    appliancesManaged, applianceSteering,
+    plannedHorizonMinutes: 360,
+    inputFreshness: {pricesAgeSeconds: 2400, pricesKnownUntilIso: '2026-12-10T23:00:00.000Z'},
+    gridLimitations: [{type: EnyoGridOperatorLimitTypeEnum.Consumption, limitW: 4200, untilIso: '2026-12-09T20:00:00.000Z'}],
+    issues: [],
+};
+validateEnergyManagerCycleDiagnostics(cycle);
+energyApp.useDiagnostics().publishCycleDiagnostics(cycle);
 ```
 
-#### `useForecastAccuracy(): EnergyAppForecastAccuracy`
+#### Forecast accuracy
 
 Report how well your forecasts matched what was measured. enyo evaluates the scores across the whole fleet ("Flotten-Monitoring"), so a forecast that drifts shows up before customers notice. Your app scores its own forecasts because only it knows which slots are meaningful — a curtailed PV slot, for example, cannot judge a PV forecast.
 
-- **`publishDayScores(scores)`** takes one `EnyoForecastDayScore` per forecast type, series (`applianceId`, omitted for a house-wide series), local day (`day`, a number `YYYYMMDD` in the site's time zone, e.g. `20261204`) and lead time (`EnyoForecastLeadEnum`: `DayAhead`, `TwentyFourHours`, `TwelveHours`, `SixHours`, `OneHour`, `FifteenMinutes`). Each score carries exactly one block, the one matching its `forecastType`, with readable names and units: `pvForecast` (`forecastedPvProductionKwh`, `actualPvProductionKwh`, …), `homeConsumptionForecast`, `heatpumpConsumptionForecast` (kWh, largest deviations in kW) or `batterySocForecast` (`plannedSocPercent`, `actualSocPercent` as means, deviations in percentage points). Publishing the same series, day and lead again replaces the earlier score, so re-sending after a restart is safe.
-- **`publishHeatingCurveDays(days)`** takes the daily report of a heating-curve optimisation, one `EnyoHeatingCurveDay` per heating circuit and local day.
-- **Safe on every platform.** On a platform that does not offer this package yet, `useForecastAccuracy()` returns a `NoOpForecastAccuracy` whose methods do nothing (a warning is logged once), so you need no version check.
+- **`useDiagnostics().publishForecastAccuracy({mode, scores})`** takes one `EnyoForecastDayScore` per forecast type, series (`applianceId`, omitted for a house-wide series), local day (`day`, a number `YYYYMMDD` in the site's time zone, e.g. `20261204`) and lead time (`EnyoForecastLeadEnum`: `DayAhead`, `TwentyFourHours`, `TwelveHours`, `SixHours`, `OneHour`, `FifteenMinutes`). Each score carries exactly one block, the one matching its `forecastType`, with readable names and units: `pvForecast` (`forecastedPvProductionKwh`, `actualPvProductionKwh`, …), `homeConsumptionForecast`, `heatpumpConsumptionForecast` (kWh, largest deviations in kW) or `batterySocForecast` (`plannedSocPercent`, `actualSocPercent` as means, deviations in percentage points). Publishing the same series, day and lead again replaces the earlier score, so re-sending after a restart is safe.
+- **`useDiagnostics().publishHeatCurveOptimizationAccuracy({mode, days})`** takes the report of a heating-curve optimisation, one `EnyoHeatingCurveDay` per heating circuit and local day.
+- **`mode`**: `DailySummary` for finished days (from `takeCompletedDays()`), `Live` with `asOfIso` for the day still running (from `peekCurrentDay()`).
+- **Safe on every platform.** On an older platform, `useDiagnostics()` forwards daily summaries to the platform's forecast-accuracy package and drops live reports, or drops both when there is no such package (a warning is logged once), so you need no version check.
+- **`useForecastAccuracy()` is deprecated.** Its `publishDayScores` / `publishHeatingCurveDays` still work and equal a `DailySummary` report.
 
 Build the scores with **`ForecastDayScorer`** from the forecasts and measurements you already have:
 
 1. **`noteForecast(seriesKey, slots, issuedAtMs)`** every time a forecast is computed. The scorer parks per lead time the value it will be judged on: `DayAhead` (`'day-ahead'`) is the forecast in force when the slot's local day began, i.e. the newest one issued before that midnight (only if there was none, the first forecast issued on the day); `TwentyFourHours` / `TwelveHours` / `SixHours` / `OneHour` / `FifteenMinutes` (`'24h'` / `'12h'` / `'6h'` / `'1h'` / `'15min'`) is the forecast in force when the slot was that far ahead, i.e. the newest one issued at least that long before the slot started — so `24h` is rolling, while `day-ahead` always means the forecast for the whole next day 00:00–23:59. Slot values are mean power in W for PV, home and heat-pump consumption, and percent for the battery SoC.
 2. **`settle(seriesKey, slotStartMs, actual, informative?)`** once a slot was measured. Pass `informative = false` for slots that cannot judge the forecast (curtailed, clipped, sensor outage) — they are dropped from every lane, so all lead times are compared on the same slots. Each slot is scored once.
-3. **`takeCompletedDays(nowMs)`** e.g. hourly. It returns every local day that is over (one slot after local midnight) exactly once and then forgets it. Per score you get `scoredSlots` and `hourlyScoredSlots` (24 local hours) plus the block of the forecast type: forecast and actual (kWh as W × slot hours, or the mean SoC in percent), the absolute error, the largest signed deviation each way (`largestOverForecast` / `largestUnderForecast`, actual − forecast in kW or percentage points) and the signed error per local hour (`hourlyErrorKwh` / `hourlyErrorPercentPoints`). Days with 23 or 25 hours are handled.
-4. **`toJSON()` / `ForecastDayScorer.fromJSON(options, json)`** to persist the scorer, e.g. with `useStorage()`. `fromJSON` returns an empty scorer for missing, corrupt or incompatible state (other forecast type, time zone or slot length), so you can always restore on start.
+3. **`peekCurrentDay(nowMs)`** whenever you want a live report: the scores of the day still running, without forgetting anything.
+4. **`takeCompletedDays(nowMs)`** e.g. hourly. It returns every local day that is over (one slot after local midnight) exactly once and then forgets it. Per score you get `scoredSlots` and `hourlyScoredSlots` (24 local hours) plus the block of the forecast type: forecast and actual (kWh as W × slot hours, or the mean SoC in percent), the absolute error, the largest signed deviation each way (`largestOverForecast` / `largestUnderForecast`, actual − forecast in kW or percentage points) and the signed error per local hour (`hourlyErrorKwh` / `hourlyErrorPercentPoints`). Days with 23 or 25 hours are handled.
+5. **`toJSON()` / `ForecastDayScorer.fromJSON(options, json)`** to persist the scorer, e.g. with `useStorage()`. `fromJSON` returns an empty scorer for missing, corrupt or incompatible state (other forecast type, time zone or slot length), so you can always restore on start.
 
 ```typescript
 const options: ForecastDayScorerOptions = {
@@ -2617,8 +2651,15 @@ scorer.noteForecast(inverterId, forecast.map((slot) => ({startMs: slot.tsMs, val
 scorer.settle(inverterId, slotStartMs, measuredMeanPowerW, !wasCurtailed);
 
 // e.g. hourly
-const scores = scorer.takeCompletedDays(Date.now());
-if (scores.length > 0) energyApp.useForecastAccuracy().publishDayScores(scores);
+const now = Date.now();
+const diagnostics = energyApp.useDiagnostics();
+const scores = scorer.takeCompletedDays(now);
+if (scores.length > 0) diagnostics.publishForecastAccuracy({mode: EnyoAccuracyReportModeEnum.DailySummary, scores});
+diagnostics.publishForecastAccuracy({
+    mode: EnyoAccuracyReportModeEnum.Live,
+    scores: scorer.peekCurrentDay(now),
+    asOfIso: new Date(now).toISOString(),
+});
 await storage.save('pv-forecast-scorer', scorer.toJSON());
 ```
 

@@ -182,3 +182,72 @@ export interface EnyoHeatingCurveDay {
     /** Estimated saving of heating electricity from the lowered curve, in percent. */
     estimatedSavingPercent: number;
 }
+
+/**
+ * Whether an accuracy report covers finished days or the day still running.
+ * Used by `EnergyAppDiagnostics.publishForecastAccuracy` and
+ * `EnergyAppDiagnostics.publishHeatCurveOptimizationAccuracy`.
+ */
+export enum EnyoAccuracyReportModeEnum {
+    /**
+     * Final report of a local day that is over. Publish it once per day;
+     * re-sending replaces the earlier report, so it is safe after a restart.
+     * It also replaces any live report of the same day.
+     */
+    DailySummary = 'daily-summary',
+    /**
+     * The day still running, scored so far — same shape as the daily summary,
+     * but not final. Republish it as often as useful (e.g. hourly); each live
+     * report replaces the previous one of the same day, and the daily summary
+     * replaces it after the day ends. A live report for a day that already has
+     * a daily summary is ignored.
+     */
+    Live = 'live',
+}
+
+/**
+ * Forecast accuracy, as published with
+ * `EnergyAppDiagnostics.publishForecastAccuracy`: either the final scores of
+ * finished days, or the scores of the day still running. Build the scores with
+ * `ForecastDayScorer` — `takeCompletedDays()` for a daily summary,
+ * `peekCurrentDay()` for a live report.
+ */
+export type EnyoForecastAccuracyReport =
+    | {
+        /** Final scores of finished local days. */
+        mode: EnyoAccuracyReportModeEnum.DailySummary;
+        /** One score per forecast series, finished local day and lead time. */
+        scores: EnyoForecastDayScore[];
+    }
+    | {
+        /** Scores of the day still running, not final. */
+        mode: EnyoAccuracyReportModeEnum.Live;
+        /** One score per forecast series, running local day and lead time, covering the slots measured so far. */
+        scores: EnyoForecastDayScore[];
+        /** ISO 8601 timestamp up to which the scores are current. */
+        asOfIso: string;
+    };
+
+/**
+ * Heating-curve optimisation accuracy, as published with
+ * `EnergyAppDiagnostics.publishHeatCurveOptimizationAccuracy`: either the final
+ * report of finished days, or the day still running.
+ */
+export type EnyoHeatCurveOptimizationAccuracyReport =
+    | {
+        /** Final report of finished local days. */
+        mode: EnyoAccuracyReportModeEnum.DailySummary;
+        /** One entry per heating circuit and finished local day. */
+        days: EnyoHeatingCurveDay[];
+    }
+    | {
+        /** The day still running, not final. */
+        mode: EnyoAccuracyReportModeEnum.Live;
+        /**
+         * One entry per heating circuit for the running local day, judged on
+         * the part of the day so far (e.g. `roomEvalC` is the mean up to `asOfIso`).
+         */
+        days: EnyoHeatingCurveDay[];
+        /** ISO 8601 timestamp up to which the entries are current. */
+        asOfIso: string;
+    };
