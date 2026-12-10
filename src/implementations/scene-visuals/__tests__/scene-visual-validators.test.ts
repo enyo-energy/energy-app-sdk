@@ -113,6 +113,17 @@ describe('validatePackageSceneVisuals', () => {
         expect(errors.some((e) => e.includes('"nibe-s2125-winter" was not measured'))).toBe(true);
     });
 
+    it('reports null and undefined entries instead of throwing', () => {
+        const result = validatePackageSceneVisuals(
+            source([null, visual(), undefined] as unknown as EnergyAppPackageSceneVisual[]),
+        );
+        expect(result.ok).toBe(false);
+        expect(result.errors).toEqual([
+            'sceneVisuals[0]: must be an object.',
+            'sceneVisuals[2]: must be an object.',
+        ]);
+    });
+
     it('assertValidPackageSceneVisuals throws on errors', () => {
         expect(() => assertValidPackageSceneVisuals(source([visual({images: {default: 'missing'}})])))
             .toThrow(PackageSceneVisualsValidationError);

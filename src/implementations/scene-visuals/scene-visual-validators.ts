@@ -305,7 +305,13 @@ export function validatePackageSceneVisuals(
     const claimed = new Map<string, string>();
 
     visuals.forEach((visual, index) => {
-        const at = `sceneVisuals[${index}] (${visual?.name || '?'})`;
+        // A definition built in JS (or from a conditional spread) can hold
+        // null or undefined entries; report them instead of crashing below.
+        if (!visual || typeof visual !== 'object') {
+            errors.push(`sceneVisuals[${index}]: must be an object.`);
+            return;
+        }
+        const at = `sceneVisuals[${index}] (${visual.name || '?'})`;
 
         if (typeof visual?.name !== 'string' || visual.name.trim() === '') {
             errors.push(`${at}: name is required.`);
