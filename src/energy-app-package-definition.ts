@@ -10,6 +10,7 @@ import {
     EnergyAppModelVerificationEnum
 } from "./energy-app-model-feature.enum.js";
 import type {EnyoFileTranslation} from "./types/enyo-file.js";
+import type {EnyoApplianceTypeEnum} from "./types/enyo-appliance.js";
 import type {EnyoOnboardingV2Guide} from "./types/enyo-onboarding-v2.js";
 import type {EnyoOnboardingTranslatedContent} from "./types/enyo-onboarding.js";
 import type {EnergyAppPackageConsent} from "./types/enyo-consent.js";
@@ -986,6 +987,133 @@ export interface EnergyAppPackagePublicFile {
 }
 
 /**
+ * The render kit a {@link EnergyAppPackageSceneVisual} was made with. The kit
+ * fixes everything that has to be the same for every device in the enyo house
+ * scene: camera angle, focal length, light, scale per device type and the
+ * image format. Only `'enyo-scene-v1'` exists today.
+ *
+ * **enyo-scene-v1** (scene canvas 780 × 600 px at 1×; images are delivered
+ * at 2×):
+ *
+ * - WebP with an alpha channel, sRGB, transparent background, no frame.
+ * - Rendered in the kit's Blender scene at the device's spot and cropped to
+ *   the device plus 4 px of transparent margin afterwards.
+ * - Only a soft, semi-transparent contact shadow is baked in, no cast shadow.
+ * - At most `ENYO_SCENE_V1_MAX_IMAGE_SIZE` per appliance type.
+ */
+export type EnergyAppPackageSceneRenderKit = 'enyo-scene-v1';
+
+/**
+ * Restricts a {@link EnergyAppPackageSceneVisual} to some of the app's
+ * devices, in the same terms as {@link EnergyAppPackageDefinition.compatibility}.
+ */
+export interface EnergyAppPackageSceneVisualMatch {
+    /** A vendor from {@link EnergyAppPackageDefinition.compatibility}. */
+    vendorName: string;
+    /**
+     * Models of that vendor from its compatibility entry. Omit to match every
+     * model of the vendor.
+     */
+    modelNames?: string[];
+}
+
+/**
+ * The images of a {@link EnergyAppPackageSceneVisual}, as names of files in
+ * {@link EnergyAppPackageDefinition.files}.
+ */
+export interface EnergyAppPackageSceneVisualImages {
+    /** Shown all year, and in winter when {@link winter} is missing. */
+    default: string;
+    /**
+     * Optional winter version, with snow on the top surfaces. Must have the
+     * same size and anchor as {@link default}.
+     */
+    winter?: string;
+}
+
+/**
+ * A point in an image, in px from the top-left corner of the image file
+ * (2× resolution).
+ */
+export interface EnergyAppPackageSceneVisualAnchor {
+    /** Px from the left edge. */
+    x: number;
+    /** Px from the top edge. */
+    y: number;
+}
+
+/**
+ * A rendering of a device that enyo places in its house scene, instead of the
+ * generic device of that type.
+ *
+ * The renderings are made with the render kit named in {@link renderKit},
+ * which fixes camera, light and scale, so devices of different apps fit into
+ * the same picture. enyo places the image so that its {@link anchor} lands on
+ * the spot of the device type in the scene.
+ *
+ * Which devices it is for:
+ * 1. An appliance that names the visual in `metadata.sceneVisualName` gets it,
+ *    whatever {@link match} says. Use this when the exact model is only known
+ *    at runtime (for example read over Modbus).
+ * 2. Otherwise the visual whose {@link match} names the appliance's vendor and
+ *    model, then one that names the vendor without models, then the one
+ *    without `match`.
+ *
+ * Resolve it the same way in tests with `resolveSceneVisual()`, and validate
+ * the declarations with `validatePackageSceneVisuals()`.
+ *
+ * @example
+ * ```typescript
+ * files: [
+ *     definePublicFile({name: 'nibe-s2125', path: './assets/scene/nibe-s2125.webp'}),
+ *     definePublicFile({name: 'nibe-s2125-winter', path: './assets/scene/nibe-s2125-winter.webp'}),
+ * ],
+ * sceneVisuals: [{
+ *     name: 'nibe-s2125',
+ *     applianceType: EnyoApplianceTypeEnum.Heatpump,
+ *     match: [{vendorName: 'NIBE', modelNames: ['S2125-8', 'S2125-12']}],
+ *     images: {default: 'nibe-s2125', winter: 'nibe-s2125-winter'},
+ *     anchor: {x: 107, y: 270},
+ *     renderKit: 'enyo-scene-v1',
+ * }],
+ * ```
+ */
+export interface EnergyAppPackageSceneVisual {
+    /**
+     * Kebab-case name, unique within the package, e.g. `'nibe-s2125'`. This
+     * is what an appliance's `metadata.sceneVisualName` refers to, so treat it as
+     * an API.
+     */
+    name: string;
+    /**
+     * The device type this visual shows. Only types with their own spot in
+     * the scene are allowed: Heatpump, Storage, Inverter and Charger.
+     */
+    applianceType: EnyoApplianceTypeEnum;
+    /**
+     * The devices it is for, like the compatibility list. Omit to use it for
+     * all of the app's devices of {@link applianceType}. At most one visual
+     * per type may omit it, and no vendor or model may be matched twice.
+     */
+    match?: EnergyAppPackageSceneVisualMatch[];
+    /**
+     * The images, as names of files in {@link EnergyAppPackageDefinition.files}.
+     * The enyo CLI uploads them on release like every other public file, so
+     * they are publicly readable and the scene loads them by URL.
+     */
+    images: EnergyAppPackageSceneVisualImages;
+    /**
+     * The point that is placed on the device's spot in the scene, in px of
+     * the image: the bottom centre of the base for standing devices, the
+     * bottom centre of the mounting plate for wall devices. Must lie inside
+     * the image.
+     */
+    anchor: EnergyAppPackageSceneVisualAnchor;
+    /** The render kit the images were made with. */
+    renderKit: EnergyAppPackageSceneRenderKit;
+}
+
+/**
  * How the firmware registry decides which image a device should install next.
  *
  * - `'latest'` — every device is offered the **last declared** firmware entry
@@ -1310,6 +1438,19 @@ export interface EnergyAppPackageDefinition {
      * packages that ship no assets.
      */
     files?: EnergyAppPackagePublicFile[];
+    /**
+     * Renderings of the app's devices for the enyo house scene, so customers
+     * see their own heat pump, battery, inverter or wallbox instead of a
+     * generic one. Each image is a file from {@link files}, uploaded on
+     * release and served publicly like every other public file; see
+     * {@link EnergyAppPackageSceneVisual} for the format and how enyo picks
+     * the visual for an appliance.
+     *
+     * Validate the declarations with `validatePackageSceneVisuals()` before
+     * publishing; the CLI also checks the image files themselves and refuses
+     * the release on errors. Omit when enyo should show its generic devices.
+     */
+    sceneVisuals?: EnergyAppPackageSceneVisual[];
     /**
      * Firmware images shipped with this package, declared as local file paths
      * and uploaded by the enyo CLI on release.

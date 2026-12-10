@@ -3515,7 +3515,8 @@ and name in the package definition, the enyo CLI uploads them during `enyo relea
 and the rest of the definition refers to each upload **by name** rather than by URL —
 so nothing has to hard-code a URL that only exists after the release.
 
-Today the consumer is the onboarding v2 image block (see ONBOARDING.md).
+Today the consumers are the onboarding v2 image block (see ONBOARDING.md) and the
+[scene visuals](#scene-visuals).
 
 ```typescript
 import {
@@ -3566,6 +3567,67 @@ const {ok, errors, warnings} = validatePackageFiles(packageDef.files);
 It checks that names are unique slugs, that paths stay inside the package and carry an
 extension, and that any declared MIME type is well formed; two names pointing at one
 path is a warning.
+
+## Scene Visuals
+
+Show the customer's own heat pump, battery, inverter or wallbox in the enyo house scene
+instead of a generic device. Each visual is a rendering made with the enyo render kit
+`enyo-scene-v1`, which fixes camera, light and scale. Its images are ordinary
+[package files](#package-files): the enyo CLI uploads them on release to the public
+bucket like every other file, and the visual refers to them by name.
+
+```typescript
+import {
+    defineEnergyAppPackage,
+    definePublicFile,
+    EnyoApplianceTypeEnum,
+    validatePackageSceneVisuals
+} from '@enyo-energy/energy-app-sdk';
+
+const packageDef = defineEnergyAppPackage({
+    // ...
+    files: [
+        definePublicFile({name: 'nibe-s2125', path: './assets/scene/nibe-s2125.webp'}),
+        definePublicFile({name: 'nibe-s2125-winter', path: './assets/scene/nibe-s2125-winter.webp'}),
+    ],
+    sceneVisuals: [{
+        name: 'nibe-s2125',
+        applianceType: EnyoApplianceTypeEnum.Heatpump,
+        match: [{vendorName: 'NIBE', modelNames: ['S2125-8', 'S2125-12']}],
+        images: {default: 'nibe-s2125', winter: 'nibe-s2125-winter'},
+        anchor: {x: 107, y: 270},   // floor point in px of the image
+        renderKit: 'enyo-scene-v1',
+    }],
+});
+
+const {ok, errors} = validatePackageSceneVisuals(packageDef);
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | Kebab-case, unique in the package. Appliances refer to it in `metadata.sceneVisualName`. |
+| `applianceType` | `Heatpump`, `Storage`, `Inverter` or `Charger`; the other types have no spot in the scene. |
+| `match` | Vendors and models from `compatibility`. Omit to use it for all of the app's devices of the type. |
+| `images` | `default`, and optionally `winter` (snow on top surfaces, same size and anchor). |
+| `anchor` | The point placed on the device's spot: bottom centre of the base, or of the mounting plate for wall devices. |
+| `renderKit` | Always `'enyo-scene-v1'` today. |
+
+**Which visual an appliance gets:** the one named in `metadata.sceneVisualName` (for
+apps that only learn the exact model at runtime, e.g. over Modbus), else one that matches
+the vendor and model, else one that matches the vendor, else the one without `match`.
+`resolveSceneVisual()` does the same, for tests.
+
+**Image format (`enyo-scene-v1`):** WebP with a transparent background, sRGB, at 2× the
+scene (canvas 1560 × 1200), cropped to the device plus 4 px of margin, with only a soft
+contact shadow baked in. The largest image per type is in `ENYO_SCENE_V1_MAX_IMAGE_SIZE`
+(heat pump 214 × 274, battery 94 × 216, inverter 90 × 110, wallbox 38 × 114 px). These
+sizes are provisional until design confirms them.
+
+`validatePackageSceneVisuals()` rejects unknown file names, files that are not WebP,
+vendors and models missing from `compatibility`, two visuals matching the same device,
+and bad anchors. The CLI also measures the image files and passes the sizes in
+`options.images`, so the release is refused for images without transparency, images
+larger than the maximum, anchors outside the image, and winter images of another size.
 
 ## Subscription Plans
 
