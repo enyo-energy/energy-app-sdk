@@ -252,3 +252,4 @@ export * from './implementations/consent/consent-validators.js';
 export * from './implementations/pricing/price-schedule-resolver.js';
 export * from './implementations/pricing/price-component-validators.js';
 export * from './implementations/pricing/compose-electricity-prices.js';
+export * from './implementations/scene-visuals/scene-visual-validators.js'

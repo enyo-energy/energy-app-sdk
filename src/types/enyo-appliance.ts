@@ -258,6 +258,14 @@ export interface EnyoApplianceMetadata {
      * which only distinguishes a local connector from a cloud.
      */
     packageConnectionType?: EnergyAppPackageConnectionTypeEnum;
+    /**
+     * Name of one of the package's `sceneVisuals` to show this appliance in
+     * the enyo house scene. Overrides the visual's `match`, so set it when the
+     * exact model is only known at runtime (for example read over Modbus).
+     * Omit to let enyo pick by vendor and model. An unknown name, or one for
+     * another appliance type, is ignored and enyo picks by vendor and model.
+     */
+    sceneVisualName?: string;
 }
 
 /**
