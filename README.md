@@ -3571,7 +3571,8 @@ path is a warning.
 ## Scene Visuals
 
 Show the customer's own heat pump, battery, inverter or wallbox in the enyo house scene
-instead of a generic device. Each visual is a rendering made with the enyo render kit
+instead of a generic device. The exact image format, sizes, anchors and how to render one
+are in [SCENE_VISUALS.md](./SCENE_VISUALS.md). Each visual is a rendering made with the enyo render kit
 `enyo-scene-v1`, which fixes camera, light and scale. Its images are ordinary
 [package files](#package-files): the enyo CLI uploads them on release to the public
 bucket like every other file, and the visual refers to them by name.
