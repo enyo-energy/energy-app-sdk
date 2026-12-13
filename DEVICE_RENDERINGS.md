@@ -13,6 +13,13 @@ There are two kinds:
 | Image | WebP, transparent, cropped, max size per type | WebP, transparent, always 1024 × 1024 |
 | Declared in | `sceneVisuals` | `compatibility[].models[].modelImage` |
 
+> **Status: preview.** Both formats are not confirmed by design yet, and three things are still missing:
+> - the Blender kits `enyo-scene-v1` and `enyo-model-v1` do not exist yet;
+> - the enyo CLI does not measure the image files yet, so transparency and size are not checked on release;
+> - the SDK fields are marked `@experimental` and may still change before they are stable.
+>
+> **Versioning rule:** once a kit's values are confirmed, they never change. A different camera, canvas, size or format becomes a new kit (`enyo-scene-v2`, `enyo-model-v2`) with its own SDK constants, and images made with v1 stay valid.
+
 Both are ordinary package [`files`](./README.md#package-files): the enyo CLI uploads them on `enyo release` to the public bucket, and the package refers to them by name.
 
 ## Contents
@@ -27,7 +34,7 @@ Both are ordinary package [`files`](./README.md#package-files): the enyo CLI upl
   - [How to render one](#how-to-render-one)
   - [Declaring it in the package](#declaring-it-in-the-package)
   - [Which visual an appliance gets](#which-visual-an-appliance-gets)
-  - [What the release checks](#what-the-release-checks)
+  - [What is checked](#what-is-checked)
   - [Checklist](#checklist)
   - [Still open](#still-open)
 - [Part 2: Model images](#part-2-model-images)
@@ -81,7 +88,7 @@ The maximum image size **includes** the 4 px transparent margin. The SDK holds t
 | Crop | Cropped to the device plus **4 px of transparent margin** on every side |
 | Size | At most the maximum of its type (see the table above) |
 | Shadow | Only a **soft contact shadow**, baked in semi-transparently. **No cast shadow**: the light in the scene comes from the kit. |
-| Camera, light, focal length | **Exclusively from the Blender kit `enyo-scene-v1`**. Never set your own. |
+| Camera, light, focal length | **Exclusively from the Blender kit `enyo-scene-v1`** (not available yet). Never set your own. |
 
 ## The anchor
 
@@ -116,6 +123,8 @@ Optional. The same device with **snow on its top surfaces**.
 Without a winter image, enyo shows the default image all year.
 
 ## How to render one
+
+> The Blender kit `enyo-scene-v1` is not available yet. These steps describe how it will be used.
 
 1. Open the Blender kit **`enyo-scene-v1`**. It contains the house, the camera, the light and the spot of every device type.
 2. Place the vendor's device model at the spot of its type, facing the camera like the existing devices. Do not move the camera or change the light or focal length.
@@ -195,9 +204,9 @@ enyo picks, among the visuals of the appliance's type:
 
 Vendor and model names compare like in the compatibility list: case and extra whitespace are ignored. An unknown `sceneVisualName`, or one for another type, is ignored and enyo picks by vendor and model. `resolveSceneVisual()` in the SDK does exactly this, so you can test it.
 
-## What the release checks
+## What is checked
 
-`validatePackageSceneVisuals(definition)` checks the declarations; the enyo CLI runs it on release together with the image checks and refuses the release on any error.
+`validatePackageSceneVisuals(definition, options)` checks the declarations. Run it in your own tests; whether and when the enyo CLI runs it on release is still open.
 
 From the declaration:
 
@@ -209,7 +218,7 @@ From the declaration:
 - two visuals of the same type matching the same vendor, the same model, or both without `match`
 - an anchor with negative or non-numeric coordinates
 
-From the image files (measured by the CLI):
+From the image files, only when measurements are passed in `options.images`. The enyo CLI does not measure the files yet, so today these are **not checked on release**; check them yourself:
 
 - an image without transparency
 - an image larger than the maximum of its type
@@ -218,7 +227,7 @@ From the image files (measured by the CLI):
 
 ## Checklist
 
-- [ ] Rendered in the Blender kit `enyo-scene-v1`, at the type's spot, camera, light and focal length untouched
+- [ ] Rendered in the Blender kit `enyo-scene-v1` (once available), at the type's spot, camera, light and focal length untouched
 - [ ] Device faces the camera like the existing devices
 - [ ] 2× resolution, cropped to the device plus 4 px transparent margin
 - [ ] Within the maximum size of its type
@@ -237,7 +246,9 @@ The values here are measured from the current renders. Design still has to confi
 - the final maximum size per type (today: the measured boxes; larger vendor devices may need a bit more room);
 - the house picture without holes at the device spots.
 
-Until then, `ENYO_SCENE_V1_MAX_IMAGE_SIZE` holds the measured values. If design changes them, the SDK constant and this document change together.
+Still missing as well: the Blender kit itself, and the image check in the enyo CLI.
+
+Until design confirms, `ENYO_SCENE_V1_MAX_IMAGE_SIZE` holds the measured values and `sceneVisuals` is a preview. Once confirmed, `enyo-scene-v1` is frozen: if design later wants other values, they become `enyo-scene-v2` with a new constant, and v1 images stay valid.
 
 ---
 
@@ -260,9 +271,9 @@ It belongs to a model in `compatibility`, so the app does not choose it at runti
 | Canvas | **Exactly 1024 × 1024 px**, square. Any other size is rejected. |
 | View | **Straight front view**, camera at the device's mid-height, no tilt and no turn |
 | Position | Centred horizontally. The device **stands on a baseline 64 px above the bottom edge** (wall devices: their lower edge sits on it). |
-| Size in the canvas | Scaled so its **larger side is 896 px**, i.e. 64 px margin on the tighter sides. Sizes are therefore not comparable between models, on purpose: every device fills the frame. |
+| Size in the canvas | Scaled so its **larger side is 896 px**, which leaves 64 px of margin on the tighter sides. Sizes are therefore not comparable between models, on purpose: every device fills the frame. |
 | Shadow | Only a **soft contact shadow** below the device, baked in semi-transparently. No cast shadow. |
-| Camera, light, focal length | **Exclusively from the Blender kit `enyo-model-v1`**. Never set your own. |
+| Camera, light, focal length | **Exclusively from the Blender kit `enyo-model-v1`** (not available yet). Never set your own. |
 | Materials, colours | The same device model as in the scene visual, so both images clearly show the same device. |
 
 ```
@@ -280,6 +291,8 @@ It belongs to a model in `compatibility`, so the app does not choose it at runti
 ```
 
 ## How to render one
+
+> The Blender kit `enyo-model-v1` is not available yet. These steps describe how it will be used.
 
 1. Open the Blender kit **`enyo-model-v1`**. It contains the front camera, the light and the 1024 × 1024 frame with the baseline.
 2. Place the device model on the baseline, centred, facing the camera straight on. Do not move the camera or change the light or focal length.
@@ -311,19 +324,22 @@ export default defineEnergyAppPackage({
 | `modelImage.file` | Name of the image in `files`. |
 | `modelImage.renderKit` | Always `'enyo-model-v1'` today. |
 
-## What the release checks
+## What is checked
 
-`validatePackageModelImages(definition)` checks the declarations; the enyo CLI runs it on release together with the image checks and refuses the release on any error.
+`validatePackageModelImages(definition, options)` checks the declarations. Run it in your own tests; whether and when the enyo CLI runs it on release is still open.
 
 - `modelImage` that is not an object, or has no `file`
 - a file not declared in `files`, or not WebP
 - `renderKit` other than `'enyo-model-v1'`
-- an image without transparency (measured by the CLI)
-- an image that is not exactly 1024 × 1024 px (measured by the CLI)
+
+Only when measurements are passed in `options.images` (the enyo CLI does not measure the files yet, so check these yourself):
+
+- an image without transparency
+- an image that is not exactly 1024 × 1024 px
 
 ## Checklist
 
-- [ ] Rendered in the Blender kit `enyo-model-v1`, camera, light and focal length untouched
+- [ ] Rendered in the Blender kit `enyo-model-v1` (once available), camera, light and focal length untouched
 - [ ] Straight front view, centred, standing on the baseline
 - [ ] Larger side 896 px, canvas exactly 1024 × 1024, not cropped
 - [ ] WebP, alpha, sRGB, transparent background, no frame, no text
@@ -334,4 +350,8 @@ export default defineEnergyAppPackage({
 
 ## Still open
 
-The `enyo-model-v1` values (1024 px canvas, 64 px margin, baseline) are a proposal. Design still has to build the Blender kit and confirm them. If they change, `ENYO_MODEL_V1_IMAGE_SIZE` in the SDK and this document change together.
+- The `enyo-model-v1` values (1024 px canvas, 64 px margin, baseline) are a proposal; design still has to confirm them.
+- The Blender kit `enyo-model-v1` does not exist yet.
+- The enyo CLI does not measure the image files yet.
+
+Until then `modelImage` is a preview, and the values may still be adjusted before anyone ships images. Once confirmed, `enyo-model-v1` is frozen: other values become `enyo-model-v2` with a new constant (next to `ENYO_MODEL_V1_IMAGE_SIZE`), and v1 images stay valid.

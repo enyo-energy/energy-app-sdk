@@ -3621,14 +3621,18 @@ the vendor and model, else one that matches the vendor, else the one without `ma
 **Image format (`enyo-scene-v1`):** WebP with a transparent background, sRGB, at 2× the
 scene (canvas 1560 × 1200), cropped to the device plus 4 px of margin, with only a soft
 contact shadow baked in. The largest image per type is in `ENYO_SCENE_V1_MAX_IMAGE_SIZE`
-(heat pump 214 × 274, battery 94 × 216, inverter 90 × 110, wallbox 38 × 114 px). These
-sizes are provisional until design confirms them.
+(heat pump 214 × 274, battery 94 × 216, inverter 90 × 110, wallbox 38 × 114 px).
 
 `validatePackageSceneVisuals()` rejects unknown file names, files that are not WebP,
 vendors and models missing from `compatibility`, two visuals matching the same device,
-and bad anchors. The CLI also measures the image files and passes the sizes in
-`options.images`, so the release is refused for images without transparency, images
-larger than the maximum, anchors outside the image, and winter images of another size.
+and bad anchors. Given measurements of the files in `options.images`, it also rejects
+images without transparency, images larger than the maximum, anchors outside the image,
+and winter images of another size.
+
+> **Preview (`@experimental`):** the format is measured from the current renders and not
+> yet confirmed by design, the Blender kit does not exist yet, and the enyo CLI does not
+> measure the image files yet. Once confirmed, `enyo-scene-v1` never changes; other
+> values become `enyo-scene-v2`.
 
 ### Model images
 
@@ -3647,9 +3651,13 @@ compatibility: [{vendorName: 'NIBE', models: [{
 
 Format (`enyo-model-v1`): WebP with a transparent background, exactly 1024 × 1024 px,
 straight front view, device centred on a baseline 64 px above the bottom, larger side
-896 px. `validatePackageModelImages()` checks the declarations; the CLI also measures the
-files and rejects images without transparency or of another size. Details in
+896 px. `validatePackageModelImages()` checks the declarations, and given measurements in
+`options.images` also rejects images without transparency or of another size. Details in
 [DEVICE_RENDERINGS.md](./DEVICE_RENDERINGS.md#part-2-model-images).
+
+> **Preview (`@experimental`):** the format is a proposal not yet confirmed by design, the
+> Blender kit does not exist yet, and the enyo CLI does not measure the image files yet.
+> Once confirmed, `enyo-model-v1` never changes; other values become `enyo-model-v2`.
 
 ## Subscription Plans
 

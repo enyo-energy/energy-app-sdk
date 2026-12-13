@@ -4,7 +4,7 @@
  * renderings shown in onboarding and wherever enyo lists a device.
  *
  * The declarations can be checked from the definition alone. The image checks
- * (transparency, canvas size) need the image files; the enyo CLI measures
+ * (transparency, canvas size) need the image files: the caller measures
  * them and passes the measurements in
  * {@link PackageModelImagesValidationOptions.images}.
  */
@@ -14,7 +14,14 @@ import {resolvePublicFile} from '../files/define-public-file.js';
 import {isWebpPublicFile} from '../files/public-file-validators.js';
 import type {SceneImageMeasurement} from '../scene-visuals/scene-visual-validators.js';
 
-/** Canvas of a model image in render kit `enyo-model-v1`, in px. */
+/**
+ * Canvas of a model image in render kit `enyo-model-v1`, in px.
+ *
+ * **Preview:** a proposal, not yet confirmed by design. Once confirmed it never
+ * changes; another canvas would come with `enyo-model-v2` and a new constant.
+ *
+ * @experimental
+ */
 export const ENYO_MODEL_V1_IMAGE_SIZE = {widthPx: 1024, heightPx: 1024} as const;
 
 /** Options for {@link validatePackageModelImages}. */
@@ -22,7 +29,7 @@ export interface PackageModelImagesValidationOptions {
     /**
      * Measurements of the image files, keyed by file name. When given, every
      * model image must be measured, and transparency and canvas size are
-     * checked. The enyo CLI always passes them; leave them out to check only
+     * checked. The enyo CLI does not pass them yet; leave them out to check only
      * the declarations.
      */
     images?: Record<string, SceneImageMeasurement>;

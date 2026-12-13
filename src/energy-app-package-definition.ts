@@ -879,6 +879,11 @@ export interface EnergyAppPackageCompatibilityModel {
      * format. Several models that look the same may name the same file.
      *
      * Validate it with `validatePackageModelImages()` before publishing.
+     *
+     * **Preview:** the `enyo-model-v1` format is not confirmed yet, see
+     * {@link EnergyAppPackageModelRenderKit}.
+     *
+     * @experimental
      */
     modelImage?: EnergyAppPackageModelImage;
 }
@@ -894,9 +899,18 @@ export interface EnergyAppPackageCompatibilityModel {
  *   transparent background, no frame.
  * - Straight front view at the device's mid-height, no perspective tilt.
  * - Device centred horizontally, standing on the baseline 64 px above the
- *   bottom edge, scaled so its larger side is 896 px (64 px margin all
- *   round). Sizes are not comparable between models.
+ *   bottom edge, scaled so its larger side is 896 px, which leaves 64 px of
+ *   margin on the tighter sides. Sizes are not comparable between models.
  * - Only a soft, semi-transparent contact shadow, no cast shadow.
+ *
+ * **Preview.** The kit's values are a proposal and not yet confirmed by
+ * design; the Blender kit is not available yet, and the
+ * enyo CLI does not measure the image files yet. The type may still change
+ * before it is stable. Once confirmed, a kit's values never change: a
+ * different camera, format or size becomes a new kit (`'enyo-model-v2'`), and
+ * images made with v1 stay valid.
+ *
+ * @experimental
  */
 export type EnergyAppPackageModelRenderKit = 'enyo-model-v1';
 
@@ -1051,6 +1065,15 @@ export interface EnergyAppPackagePublicFile {
  *   the device plus 4 px of transparent margin afterwards.
  * - Only a soft, semi-transparent contact shadow is baked in, no cast shadow.
  * - At most `ENYO_SCENE_V1_MAX_IMAGE_SIZE` per appliance type.
+ *
+ * **Preview.** The kit's values are measured from the current renders and
+ * not yet confirmed by design; the Blender kit is not available yet, and the
+ * enyo CLI does not measure the image files yet. The type may still change
+ * before it is stable. Once confirmed, a kit's values never change: a
+ * different camera, format or size becomes a new kit (`'enyo-scene-v2'`), and
+ * images made with v1 stay valid.
+ *
+ * @experimental
  */
 export type EnergyAppPackageSceneRenderKit = 'enyo-scene-v1';
 
@@ -1498,8 +1521,13 @@ export interface EnergyAppPackageDefinition {
      * the visual for an appliance.
      *
      * Validate the declarations with `validatePackageSceneVisuals()` before
-     * publishing; the CLI also checks the image files themselves and refuses
-     * the release on errors. Omit when enyo should show its generic devices.
+     * publishing. Omit when enyo should show its generic devices.
+     *
+     * **Preview:** the `enyo-scene-v1` format is not confirmed yet, and the
+     * enyo CLI does not check the image files yet, see
+     * {@link EnergyAppPackageSceneRenderKit}.
+     *
+     * @experimental
      */
     sceneVisuals?: EnergyAppPackageSceneVisual[];
     /**

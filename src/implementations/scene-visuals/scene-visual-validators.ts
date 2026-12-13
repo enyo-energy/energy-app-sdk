@@ -5,7 +5,7 @@
  *
  * The declarations can be checked from the definition alone (names, file
  * references, matches, anchor). The image checks (transparency, size, anchor
- * inside the image) need the image files; the enyo CLI measures them and
+ * inside the image) need the image files: the caller measures them and
  * passes the measurements in {@link PackageSceneVisualsValidationOptions.images}.
  *
  * Use {@link validatePackageSceneVisuals} for the non-throwing result,
@@ -35,8 +35,11 @@ export interface EnyoSceneImageMaxSize {
  * at 2× resolution (scene canvas 1560 × 1200 px), including the 4 px margin.
  * Only these types have a spot in the scene.
  *
- * The values are the boxes of the current renders. They are provisional until
- * design confirms the final sizes from the Blender scene.
+ * **Preview:** the values are the boxes of the current renders and not yet
+ * confirmed by design. Once confirmed they never change; other sizes would
+ * come with a new kit and a new constant.
+ *
+ * @experimental
  */
 export const ENYO_SCENE_V1_MAX_IMAGE_SIZE: Readonly<Partial<Record<EnyoApplianceTypeEnum, EnyoSceneImageMaxSize>>> = {
     [EnyoApplianceTypeEnum.Heatpump]: {widthPx: 214, heightPx: 274},
@@ -45,7 +48,7 @@ export const ENYO_SCENE_V1_MAX_IMAGE_SIZE: Readonly<Partial<Record<EnyoAppliance
     [EnyoApplianceTypeEnum.Charger]: {widthPx: 38, heightPx: 114},
 };
 
-/** What the CLI measured in one image file. */
+/** What was measured in one image file. */
 export interface SceneImageMeasurement {
     /** Width of the image in px. */
     widthPx: number;
@@ -60,7 +63,7 @@ export interface PackageSceneVisualsValidationOptions {
     /**
      * Measurements of the image files, keyed by file name. When given, every
      * image a visual uses must be measured, and transparency, size and anchor
-     * are checked against them. The enyo CLI always passes them; leave them
+     * are checked against them. The enyo CLI does not pass them yet; leave them
      * out to check only the declarations.
      */
     images?: Record<string, SceneImageMeasurement>;
