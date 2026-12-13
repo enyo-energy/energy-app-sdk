@@ -872,6 +872,57 @@ export interface EnergyAppPackageCompatibilityModel {
      * plug-in battery. Omit while unknown.
      */
     systemType?: EnergyAppModelSystemTypeEnum;
+    /**
+     * Optional front-view rendering of this model, shown wherever enyo lists
+     * or picks a device: onboarding, the store's compatibility list, the
+     * device page of the app. See {@link EnergyAppPackageModelImage} for the
+     * format. Several models that look the same may name the same file.
+     *
+     * Validate it with `validatePackageModelImages()` before publishing.
+     */
+    modelImage?: EnergyAppPackageModelImage;
+}
+
+/**
+ * The render kit a {@link EnergyAppPackageModelImage} was made with. The kit
+ * fixes camera, light, canvas and framing, so every model looks alike next to
+ * the others. Only `'enyo-model-v1'` exists today.
+ *
+ * **enyo-model-v1**:
+ *
+ * - Square canvas of 1024 × 1024 px, WebP with an alpha channel, sRGB,
+ *   transparent background, no frame.
+ * - Straight front view at the device's mid-height, no perspective tilt.
+ * - Device centred horizontally, standing on the baseline 64 px above the
+ *   bottom edge, scaled so its larger side is 896 px (64 px margin all
+ *   round). Sizes are not comparable between models.
+ * - Only a soft, semi-transparent contact shadow, no cast shadow.
+ */
+export type EnergyAppPackageModelRenderKit = 'enyo-model-v1';
+
+/**
+ * A front-view 3D rendering of one device model, e.g. for the device picker
+ * in onboarding.
+ *
+ * The image is a file from {@link EnergyAppPackageDefinition.files}; the enyo
+ * CLI uploads it on release like every other public file, so it is publicly
+ * readable by URL.
+ *
+ * @example
+ * ```typescript
+ * files: [definePublicFile({name: 'nibe-s2125-front', path: './assets/models/nibe-s2125-front.webp'})],
+ * compatibility: [{vendorName: 'NIBE', models: [{
+ *     modelName: 'S2125-8',
+ *     features: [...],
+ *     modelImage: {file: 'nibe-s2125-front', renderKit: 'enyo-model-v1'},
+ * }]}],
+ * ```
+ */
+export interface EnergyAppPackageModelImage {
+    /** Name of the image in {@link EnergyAppPackageDefinition.files}. */
+    file: string;
+    /** The render kit the image was made with. */
+    renderKit: EnergyAppPackageModelRenderKit;
 }
 
 /**

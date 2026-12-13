@@ -15,11 +15,11 @@
 
 import type {
     EnergyAppPackageDefinition,
-    EnergyAppPackagePublicFile,
     EnergyAppPackageSceneVisual,
 } from '../../energy-app-package-definition.js';
 import {EnyoApplianceTypeEnum} from '../../types/enyo-appliance.js';
 import {resolvePublicFile} from '../files/define-public-file.js';
+import {isWebpPublicFile} from '../files/public-file-validators.js';
 import {normalizeCompatibilityName} from '../compatibility/compatibility-names.js';
 
 /** Maximum width and height of a scene image, in px of the image file. */
@@ -104,18 +104,6 @@ const RENDER_KIT = 'enyo-scene-v1';
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
- * Tests whether a declared public file is a WebP image, by its MIME type when
- * set and by its extension otherwise.
- *
- * @param file - The declared public file.
- * @returns True for WebP.
- */
-function isWebp(file: EnergyAppPackagePublicFile): boolean {
-    if (file.mimeType) return file.mimeType.toLowerCase() === 'image/webp';
-    return file.path.toLowerCase().endsWith('.webp');
-}
-
-/**
  * Checks one image reference of a visual: declared in `files`, WebP, and,
  * when measured, transparent, within the type's maximum size and containing
  * the anchor.
@@ -145,7 +133,7 @@ function validateImage(
         errors.push(`${at}: file "${fileName}" is not declared in \`files\`.`);
         return undefined;
     }
-    if (!isWebp(file)) {
+    if (!isWebpPublicFile(file)) {
         errors.push(`${at}: file "${fileName}" must be a WebP image (${RENDER_KIT}).`);
     }
     if (!options.images) return undefined;

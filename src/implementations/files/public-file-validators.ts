@@ -94,6 +94,19 @@ export function isImagePublicFile(file: EnergyAppPackagePublicFile): boolean {
 }
 
 /**
+ * Tests whether a declared file is a WebP image, the format of scene visuals
+ * and model images. Judged by the declared MIME type when one is set, and by
+ * the path's extension otherwise.
+ *
+ * @param file - The declared public file.
+ * @returns True when the file is WebP.
+ */
+export function isWebpPublicFile(file: EnergyAppPackagePublicFile): boolean {
+    if (file.mimeType) return file.mimeType.toLowerCase() === 'image/webp';
+    return extensionOf(file.path) === '.webp';
+}
+
+/**
  * Structural validation of a package's public file declarations: names are
  * unique kebab-case slugs, paths stay inside the package and look like files,
  * and any declared MIME type is well formed.

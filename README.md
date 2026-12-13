@@ -3572,7 +3572,7 @@ path is a warning.
 
 Show the customer's own heat pump, battery, inverter or wallbox in the enyo house scene
 instead of a generic device. The exact image format, sizes, anchors and how to render one
-are in [SCENE_VISUALS.md](./SCENE_VISUALS.md). Each visual is a rendering made with the enyo render kit
+are in [DEVICE_RENDERINGS.md](./DEVICE_RENDERINGS.md). Each visual is a rendering made with the enyo render kit
 `enyo-scene-v1`, which fixes camera, light and scale. Its images are ordinary
 [package files](#package-files): the enyo CLI uploads them on release to the public
 bucket like every other file, and the visual refers to them by name.
@@ -3629,6 +3629,27 @@ vendors and models missing from `compatibility`, two visuals matching the same d
 and bad anchors. The CLI also measures the image files and passes the sizes in
 `options.images`, so the release is refused for images without transparency, images
 larger than the maximum, anchors outside the image, and winter images of another size.
+
+### Model images
+
+A front-view 3D rendering of one model, shown in onboarding, the store's compatibility
+list and the device page. Set it on the model in `compatibility`; the file is an ordinary
+package file and is uploaded publicly on release.
+
+```typescript
+files: [definePublicFile({name: 'nibe-s2125-front', path: './assets/models/nibe-s2125-front.webp'})],
+compatibility: [{vendorName: 'NIBE', models: [{
+    modelName: 'S2125-8',
+    features: [/* ... */],
+    modelImage: {file: 'nibe-s2125-front', renderKit: 'enyo-model-v1'},
+}]}],
+```
+
+Format (`enyo-model-v1`): WebP with a transparent background, exactly 1024 × 1024 px,
+straight front view, device centred on a baseline 64 px above the bottom, larger side
+896 px. `validatePackageModelImages()` checks the declarations; the CLI also measures the
+files and rejects images without transparency or of another size. Details in
+[DEVICE_RENDERINGS.md](./DEVICE_RENDERINGS.md#part-2-model-images).
 
 ## Subscription Plans
 
