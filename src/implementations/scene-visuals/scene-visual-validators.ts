@@ -5,7 +5,7 @@
  *
  * The declarations can be checked from the definition alone (names, file
  * references, matches, anchor). The image checks (transparency, size, anchor
- * inside the image) need the image files; the enyo CLI measures them and
+ * inside the image) need the image files: the caller measures them and
  * passes the measurements in {@link PackageSceneVisualsValidationOptions.images}.
  *
  * Use {@link validatePackageSceneVisuals} for the non-throwing result,
@@ -15,11 +15,11 @@
 
 import type {
     EnergyAppPackageDefinition,
-    EnergyAppPackagePublicFile,
     EnergyAppPackageSceneVisual,
 } from '../../energy-app-package-definition.js';
 import {EnyoApplianceTypeEnum} from '../../types/enyo-appliance.js';
 import {resolvePublicFile} from '../files/define-public-file.js';
+import {isWebpPublicFile} from '../files/public-file-validators.js';
 import {normalizeCompatibilityName} from '../compatibility/compatibility-names.js';
 
 /** Maximum width and height of a scene image, in px of the image file. */
@@ -35,8 +35,11 @@ export interface EnyoSceneImageMaxSize {
  * at 2× resolution (scene canvas 1560 × 1200 px), including the 4 px margin.
  * Only these types have a spot in the scene.
  *
- * The values are the boxes of the current renders. They are provisional until
- * design confirms the final sizes from the Blender scene.
+ * **Preview:** the values are the boxes of the current renders and not yet
+ * confirmed by design. Once confirmed they never change; other sizes would
+ * come with a new kit and a new constant.
+ *
+ * @experimental
  */
 export const ENYO_SCENE_V1_MAX_IMAGE_SIZE: Readonly<Partial<Record<EnyoApplianceTypeEnum, EnyoSceneImageMaxSize>>> = {
     [EnyoApplianceTypeEnum.Heatpump]: {widthPx: 214, heightPx: 274},
@@ -45,7 +48,7 @@ export const ENYO_SCENE_V1_MAX_IMAGE_SIZE: Readonly<Partial<Record<EnyoAppliance
     [EnyoApplianceTypeEnum.Charger]: {widthPx: 38, heightPx: 114},
 };
 
-/** What the CLI measured in one image file. */
+/** What was measured in one image file. */
 export interface SceneImageMeasurement {
     /** Width of the image in px. */
     widthPx: number;
@@ -60,7 +63,7 @@ export interface PackageSceneVisualsValidationOptions {
     /**
      * Measurements of the image files, keyed by file name. When given, every
      * image a visual uses must be measured, and transparency, size and anchor
-     * are checked against them. The enyo CLI always passes them; leave them
+     * are checked against them. The enyo CLI does not pass them yet; leave them
      * out to check only the declarations.
      */
     images?: Record<string, SceneImageMeasurement>;
@@ -104,18 +107,6 @@ const RENDER_KIT = 'enyo-scene-v1';
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
- * Tests whether a declared public file is a WebP image, by its MIME type when
- * set and by its extension otherwise.
- *
- * @param file - The declared public file.
- * @returns True for WebP.
- */
-function isWebp(file: EnergyAppPackagePublicFile): boolean {
-    if (file.mimeType) return file.mimeType.toLowerCase() === 'image/webp';
-    return file.path.toLowerCase().endsWith('.webp');
-}
-
-/**
  * Checks one image reference of a visual: declared in `files`, WebP, and,
  * when measured, transparent, within the type's maximum size and containing
  * the anchor.
@@ -145,7 +136,7 @@ function validateImage(
         errors.push(`${at}: file "${fileName}" is not declared in \`files\`.`);
         return undefined;
     }
-    if (!isWebp(file)) {
+    if (!isWebpPublicFile(file)) {
         errors.push(`${at}: file "${fileName}" must be a WebP image (${RENDER_KIT}).`);
     }
     if (!options.images) return undefined;
