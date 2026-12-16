@@ -802,6 +802,12 @@ export enum EnyoHeatpumpControlAreaEnum {
      * rooms allow, via {@link EnyoDataBusSetHeatpumpHeatingCurveOffsetV1}. The
      * rooms are set up in
      * {@link EnyoHeatpumpApplianceHeatingCircuit.curveOptimization}.
+     *
+     * In `Recommend` it also carries the
+     * {@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval}: taking out
+     * a circuit's night setback (its
+     * {@link EnyoHeatpumpApplianceHeatingCircuit.timeProgram}) by holding the
+     * circuit on comfort via {@link EnyoDataBusHeatpumpProgramSwitchV3}.
      */
     HeatingCurve = 'heating-curve',
     /**

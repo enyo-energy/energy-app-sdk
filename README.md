@@ -6177,7 +6177,7 @@ Energy manager ──HeatpumpRecommendationStatusV1 (accepted → active → com
 
 Check incoming messages with `validateHeatpumpRecommendationsMessage()`, `validateHeatpumpRecommendationStatusMessage()` (host) and `validateHeatpumpRecommendationRequestMessage()` (energy manager, for answer and reset).
 
-A recommendation (`EnyoHeatpumpRecommendation`) is a union over `type`: `SolarHotWaterBoost`, `PreHeat`, `HeatingCurveLowering`, `LegionellaProgramShift`. It carries **no texts and no money**, only parameters the app turns into text: `cause`, `execution` (`OneTime` / `Permanent` / `Manual`), `window`, `validUntilIso`, `benefit` (kWh of solar or % less electricity), `timeline`, `floorTemperatureC` and typed `params`. Its `id` is deterministic, so the host can keep the customer's decision ("later", "dismissed") across evaluations.
+A recommendation (`EnyoHeatpumpRecommendation`) is a union over `type`: `SolarHotWaterBoost`, `PreHeat`, `HeatingCurveLowering`, `LegionellaProgramShift`, `NightSetbackRemoval`. It carries **no texts and no money**, only parameters the app turns into text: `cause`, `execution` (`OneTime` / `Permanent` / `Manual`), `window`, `validUntilIso`, `benefit` (kWh of solar or % less electricity), `timeline`, `floorTemperatureC` and typed `params`. Its `id` is deterministic, so the host can keep the customer's decision ("later", "dismissed") across evaluations.
 
 **What the energy manager must do** (declare `EnergyManagerFeatureEnum.HeatpumpRecommendations`; the app shows modes and recommendations only then):
 
@@ -6194,6 +6194,12 @@ A recommendation (`EnyoHeatpumpRecommendation`) is a union over `type`: `SolarHo
 - Plan at the evaluation before the owner's run (18:00 the day before, or the one before for a night slot) and send at least `LEGIONELLA_PROGRAM_MIN_LEAD_MINUTES` ahead of `ownerRunIso`; give a `OneTime` recommendation a `validUntilIso` no later than that. Never skip a week (`LEGIONELLA_PROGRAM_MAX_GAP_HOURS`), and under `TimeOnly` keep the weekday.
 - **When is a run done?** With `LegionellaRunStatus`: on `LegionellaStatusV1` `Completed` (recommendation → `completed`) or `Failed` (restore right away, recommendation → `aborted` with stop reason `Failed`). Without it: at `nextRunIso + estimatedDurationMinutes`.
 - **Owner changed it on the device** (`ownerSlot` changed and `energyManagerSlot` is gone, see `reconcileLegionellaProgram()`): end a running `OneTime` / `Permanent` recommendation as `aborted` with stop reason `ChangedOnDevice` and plan from the new `ownerSlot`. A `Manual` recommendation is done once `ownerSlot` equals its `proposedSlot`.
+
+**Night setback** (`NightSetbackRemoval`, area `HeatingCurve`, only `Permanent`, cause `SetbackRecovery`, params `heatingCircuitIndex`, `setbackPeriods`, `trialDays`, optional `comfortTemperatureC` / `setbackTemperatureC`):
+
+- Offer it when a heating circuit's `timeProgram` lowers the rooms (periods at `Reduced` or `Off`), the heat pump declares `ProgramSwitch` and the circuit lists `Comfort` in `supportedProgramModes`. The night setback makes the heat pump heat the rooms back up hard every morning, which often costs more than keeping them warm.
+- On accept: hold the circuit on `Comfort` with `HeatpumpProgramSwitchV3` wherever its time program would lower it. The time program on the device is not changed. On reset: hand the circuit back to `Program`.
+- Trial: after `trialDays`, compare the heating electricity per degree day with the days before the accept. When it did not fall, hand the circuit back to `Program` and report `aborted` with stop reason `NoSavings`. Otherwise it stays `active`.
 
 ## Batteries That Only Grid-Charge at Full Power
 

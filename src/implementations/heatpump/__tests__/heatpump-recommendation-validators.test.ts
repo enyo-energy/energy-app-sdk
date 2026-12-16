@@ -1,6 +1,9 @@
 import {describe, expect, it} from 'vitest';
 import {EnyoDataBusHeatpumpRecommendationsV1, EnyoDataBusMessageEnum} from '../../../types/enyo-data-bus-value.js';
-import {EnyoHeatpumpControlAreaEnum as Area} from '../../../types/enyo-heatpump-appliance.js';
+import {
+    EnyoHeatpumpControlAreaEnum as Area,
+    EnyoHeatpumpTimeProgramLevelEnum as Level,
+} from '../../../types/enyo-heatpump-appliance.js';
 import {
     EnyoHeatpumpHeatingCurveLoweringRecommendation,
     EnyoHeatpumpPreHeatRecommendation,
@@ -11,6 +14,7 @@ import {
     EnyoHeatpumpRecommendationExecutionEnum as Execution,
     EnyoHeatpumpRecommendationTypeEnum as Type,
     EnyoHeatpumpSolarHotWaterBoostRecommendation,
+    EnyoHeatpumpNightSetbackRemovalRecommendation,
     EnyoLegionellaProgramShiftRecommendation,
 } from '../../../types/enyo-heatpump-recommendation.js';
 import {EnyoSourceEnum} from '../../../types/enyo-source.enum.js';
@@ -388,5 +392,61 @@ describe('validateHeatpumpRecommendation — legionella program shift', () => {
     it('requires a one-time next run inside the window', () => {
         expect(errorsOf(invalid(SHIFT, {params: {...SHIFT.params, nextRunIso: '2026-11-28T15:00:00.000Z'}})))
             .toEqual(['params.nextRunIso 2026-11-28T15:00:00.000Z must lie inside window']);
+    });
+});
+
+describe('validateHeatpumpRecommendation — night setback removal', () => {
+    const NIGHT_SETBACK: EnyoHeatpumpNightSetbackRemovalRecommendation = {
+        id: 'hp-1:night-setback-removal:0',
+        area: Area.HeatingCurve,
+        type: Type.NightSetbackRemoval,
+        cause: Cause.SetbackRecovery,
+        execution: Execution.Permanent,
+        validUntilIso: '2026-12-17T06:00:00.000Z',
+        benefit: {kind: Benefit.LessElectricityPercent, value: 7},
+        params: {
+            heatingCircuitIndex: 0,
+            setbackPeriods: [{daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startTimeOfDay: '22:00', endTimeOfDay: '06:00', level: Level.Reduced}],
+            comfortTemperatureC: 20,
+            setbackTemperatureC: 16,
+            trialDays: 7,
+        },
+    };
+
+    it('accepts a permanent removal in the heating curve area', () => {
+        expect(errorsOf(NIGHT_SETBACK)).toEqual([]);
+    });
+
+    it('requires the heating curve area and permanent execution', () => {
+        expect(errorsOf(invalid(NIGHT_SETBACK, {area: Area.CostOptimizedHeating})).join()).toContain('does not match type');
+        expect(errorsOf(invalid(NIGHT_SETBACK, {execution: Execution.Manual})).join()).toContain('expected permanent');
+    });
+
+    it('requires at least one well-formed setback period at reduced or off', () => {
+        const withPeriods = (setbackPeriods: unknown) => invalid(NIGHT_SETBACK, {params: {...NIGHT_SETBACK.params, setbackPeriods}});
+        expect(errorsOf(withPeriods([])).join()).toContain('at least one period');
+        expect(errorsOf(withPeriods([{daysOfWeek: [1], startTimeOfDay: '22:00', endTimeOfDay: '22:00', level: Level.Reduced}])).join())
+            .toContain('starts and ends at the same time');
+        expect(errorsOf(withPeriods([{daysOfWeek: [1], startTimeOfDay: '22:00', endTimeOfDay: '06:00', level: Level.Comfort}])).join())
+            .toContain('must be Reduced or Off');
+        expect(errorsOf(withPeriods([{daysOfWeek: [1], startTimeOfDay: '22:00', endTimeOfDay: '06:00', level: Level.Off}]))).toEqual([]);
+    });
+
+    it('requires positive whole trial days and a setback below comfort', () => {
+        const withParams = (changes: Record<string, unknown>) => invalid(NIGHT_SETBACK, {params: {...NIGHT_SETBACK.params, ...changes}});
+        expect(errorsOf(withParams({trialDays: 0})).join()).toContain('trialDays');
+        expect(errorsOf(withParams({trialDays: 2.5})).join()).toContain('trialDays');
+        expect(errorsOf(withParams({setbackTemperatureC: 20})).join()).toContain('below params.comfortTemperatureC');
+        expect(errorsOf(withParams({heatingCircuitIndex: -1})).join()).toContain('heatingCircuitIndex');
+        expect(errorsOf(withParams({comfortTemperatureC: undefined, setbackTemperatureC: undefined}))).toEqual([]);
+    });
+
+    it('accepts an aborted status stopped for no savings', () => {
+        const status: EnyoDataBusHeatpumpRecommendationStatusV1 = {
+            id: 'msg-1', type: 'message', message: EnyoDataBusMessageEnum.HeatpumpRecommendationStatusV1,
+            source: EnyoSourceEnum.Device, applianceId: 'hp-1', timestampIso: '2026-12-24T06:00:00.000Z',
+            data: {recommendationId: NIGHT_SETBACK.id, state: State.Aborted, stopReason: StopReason.NoSavings},
+        };
+        expect(validateHeatpumpRecommendationStatusMessage(status).errors).toEqual([]);
     });
 });
