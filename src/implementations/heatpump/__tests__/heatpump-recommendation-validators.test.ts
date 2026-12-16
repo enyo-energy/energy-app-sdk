@@ -432,6 +432,12 @@ describe('validateHeatpumpRecommendation — night setback removal', () => {
         expect(errorsOf(withPeriods([{daysOfWeek: [1], startTimeOfDay: '22:00', endTimeOfDay: '06:00', level: Level.Off}]))).toEqual([]);
     });
 
+    it('reports a period that is no object instead of throwing', () => {
+        const withPeriods = (setbackPeriods: unknown) => invalid(NIGHT_SETBACK, {params: {...NIGHT_SETBACK.params, setbackPeriods}});
+        expect(errorsOf(withPeriods([null, 'x'])).join()).toContain('params.setbackPeriods[0] must be an object');
+        expect(errorsOf(withPeriods([null, 'x'])).join()).toContain('params.setbackPeriods[1] must be an object');
+    });
+
     it('requires positive whole trial days and a setback below comfort', () => {
         const withParams = (changes: Record<string, unknown>) => invalid(NIGHT_SETBACK, {params: {...NIGHT_SETBACK.params, ...changes}});
         expect(errorsOf(withParams({trialDays: 0})).join()).toContain('trialDays');

@@ -4918,7 +4918,11 @@ export interface EnyoDataBusHeatpumpRecommendationAnswerV1 extends EnyoDataBusMe
  *   previous offset
  *   ({@link EnyoHeatpumpHeatingCurveLoweringParams.currentOffsetK} at the time
  *   of accepting), or put the owner's legionella slot back with
- *   {@link EnyoDataBusSetLegionellaScheduleV1} (`restored: true`).
+ *   {@link EnyoDataBusSetLegionellaScheduleV1} (`restored: true`), or — for a
+ *   {@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval} — drop the
+ *   comfort hold, so the circuit follows its time program again
+ *   ({@link EnyoDataBusHeatpumpProgramSwitchV3} `Program`, unless another
+ *   switch of the energy manager is running).
  * - {@link EnyoHeatpumpRecommendationExecutionEnum.Manual}: compute with the
  *   previous state again.
  *

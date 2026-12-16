@@ -203,11 +203,15 @@ function checkNightSetbackRemovalParams(p: Record<string, unknown>, errors: stri
     if (!Array.isArray(p.setbackPeriods) || p.setbackPeriods.length === 0) {
         errors.push('params.setbackPeriods must contain at least one period');
     } else {
-        const periods = p.setbackPeriods as EnyoHeatpumpTimeProgramPeriod[];
+        const entries = p.setbackPeriods as unknown[];
+        entries.forEach((entry, i) => {
+            if (typeof entry !== 'object' || entry === null) errors.push(`params.setbackPeriods[${i}] must be an object`);
+        });
+        const periods = entries.filter((entry): entry is EnyoHeatpumpTimeProgramPeriod => typeof entry === 'object' && entry !== null);
         const result = validateHeatpumpTimeProgram({defaultLevel: EnyoHeatpumpTimeProgramLevelEnum.Comfort, periods});
         errors.push(...result.errors.map((error) => `params.setbackPeriods: ${error}`));
         periods.forEach((period, i) => {
-            if (typeof period === 'object' && period !== null && !SETBACK_LEVELS.has(period.level)) {
+            if (!SETBACK_LEVELS.has(period.level)) {
                 errors.push(`params.setbackPeriods[${i}].level must be Reduced or Off, got ${String(period.level)}`);
             }
         });
