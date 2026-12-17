@@ -6605,11 +6605,13 @@ export interface EnyoDataBusSetLegionellaScheduleV1 extends EnyoDataBusMessage {
  * - **The owner's program stays with the energy manager.** The device keeps
  *   only one program, so the energy manager remembers the owner's program
  *   before its first write and sends it back with `restored: true` when its
- *   change ends. It notices that the owner changed the program on the device
- *   meanwhile by comparing the reported `timeProgram` with what it wrote
- *   ({@link heatpumpTimeProgramsEqual}): when they differ, the owner's new
- *   program wins — the energy manager ends its change and writes nothing
- *   back.
+ *   change ends, with the zone's current `levelTemperaturesC`. It compares
+ *   only the schedule ({@link heatpumpTimeProgramSchedulesEqual}): a reported
+ *   schedule equal to the written one means the write is in effect; equal to
+ *   the owner's (or a reading older than the write) means it has not arrived
+ *   yet — never an owner change; equal to neither means the owner changed the
+ *   program on the device, so the energy manager ends its change and writes
+ *   nothing back. A changed setpoint alone is not a program change.
  * - **Within the device's limits.** The program fits the zone's
  *   {@link EnyoHeatpumpTimeProgram.writeLimits} (periods per day, time grid,
  *   levels, writable level setpoints).

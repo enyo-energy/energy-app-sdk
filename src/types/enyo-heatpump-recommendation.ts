@@ -334,11 +334,13 @@ export enum EnyoHeatpumpNightSetbackHoldEnum {
      * {@link EnyoHeatpumpApplianceHeatingCircuit.timeProgram}.
      *
      * The energy manager remembers the owner's program and writes it back with
-     * `restored: true` on a reset or a
+     * `restored: true` (with the zone's current setpoints) on a reset or a
      * {@link EnyoHeatpumpRecommendationStopReasonEnum.NoSavings} abort. When the
-     * owner changes the program on the device meanwhile (the reported
-     * `timeProgram` no longer equals the written one, see
-     * {@link heatpumpTimeProgramsEqual}), the energy manager ends the
+     * owner changes the program on the device meanwhile (the reported schedule
+     * equals neither the written nor the owner's, see
+     * {@link heatpumpTimeProgramSchedulesEqual} — a reading still showing the
+     * owner's schedule only means the write has not arrived yet, and a changed
+     * setpoint is no program change), the energy manager ends the
      * recommendation as `Aborted` with
      * {@link EnyoHeatpumpRecommendationStopReasonEnum.ChangedOnDevice} and
      * writes nothing back — the owner's new program stays.

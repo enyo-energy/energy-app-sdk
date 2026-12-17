@@ -13,7 +13,11 @@ import {
     EnyoHeatpumpTimeProgramWriteLimits,
 } from '../../../types/enyo-heatpump-appliance.js';
 import {EnyoSourceEnum} from '../../../types/enyo-source.enum.js';
-import {heatpumpTimeProgramsEqual, validateHeatpumpTimeProgramSchedule} from '../heatpump-time-program-schedule.js';
+import {
+    heatpumpTimeProgramSchedulesEqual,
+    heatpumpTimeProgramsEqual,
+    validateHeatpumpTimeProgramSchedule,
+} from '../heatpump-time-program-schedule.js';
 import {validateHeatpumpAdvancedMetadata, validateHeatpumpTimeProgram} from '../heatpump-metadata-validators.js';
 import {installSdk, TestHeatpump} from './heatpump-test-harness.js';
 
@@ -165,6 +169,14 @@ describe('validateHeatpumpTimeProgramSchedule — write limits', () => {
 describe('heatpumpTimeProgramsEqual', () => {
     const period = (daysOfWeek: number[], start: string, end: string, level = Level.Comfort, targetTemperatureC?: number) =>
         ({daysOfWeek, startTimeOfDay: start, endTimeOfDay: end, level, targetTemperatureC});
+
+    it('tells a changed setpoint apart from a changed schedule', () => {
+        const written = {defaultLevel: Level.Comfort, periods: [], levelTemperaturesC: {[Level.Comfort]: 20, [Level.Reduced]: 16}};
+        const warmer = {...written, levelTemperaturesC: {[Level.Comfort]: 21, [Level.Reduced]: 16}};
+        expect(heatpumpTimeProgramSchedulesEqual(written, warmer)).toBe(true);
+        expect(heatpumpTimeProgramsEqual(written, warmer)).toBe(false);
+        expect(heatpumpTimeProgramSchedulesEqual(written, {...written, periods: [period([1], '22:00', '06:00', Level.Reduced)]})).toBe(false);
+    });
 
     it('compares what runs, not how it is written: comfort all day as a default or as 00:00–24:00 periods', () => {
         const allDays = [0, 1, 2, 3, 4, 5, 6];

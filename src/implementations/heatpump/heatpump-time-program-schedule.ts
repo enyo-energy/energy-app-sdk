@@ -6,9 +6,11 @@
  *   deserves — run by `HeatpumpIntegrationEnergyApp` before
  *   `handleTimeProgramSchedule`, and usable by the energy manager before it
  *   sends.
- * - {@link heatpumpTimeProgramsEqual} tells whether two programs run the same
- *   schedule — the energy manager uses it to notice that the owner changed the
- *   program on the device after it wrote one.
+ * - {@link heatpumpTimeProgramSchedulesEqual} tells whether two programs run
+ *   the same schedule — the energy manager uses it to notice that the owner
+ *   changed the program on the device after it wrote one.
+ * - {@link heatpumpTimeProgramsEqual} also compares the setpoints per level —
+ *   e.g. to skip a write the device already holds.
  */
 import {
     EnyoCommandAcknowledgeAnswerEnum,
@@ -105,23 +107,31 @@ function weekTimeline(program: EnyoHeatpumpWritableTimeProgram): string[] {
 
 /**
  * Whether two time programs run the same schedule: the zone runs at the same
- * level in every minute of the week, and `levelTemperaturesC` are the same.
+ * level in every minute of the week. `levelTemperaturesC` are not compared —
+ * see {@link heatpumpTimeProgramsEqual} for that.
  *
  * Only the effect counts, not how a program is written down: the order of
  * periods and of `daysOfWeek`, how days are grouped into periods, where a
  * period is split at midnight, and whether a stretch is a period or the
  * `defaultLevel` do not matter — "Comfort all day" equals a `Reduced` default
  * with a Comfort period 00:00–24:00 on every day. A period's own
- * `targetTemperatureC` does count. An absent
- * `levelTemperaturesC` equals an empty one. `active`, `updatedAtMs` and
- * `writeLimits` are ignored — they describe the reading, not the schedule.
+ * `targetTemperatureC` does count. `active`, `updatedAtMs` and `writeLimits`
+ * are ignored.
  *
- * The energy manager compares the zone's reported `timeProgram` with the one
- * it wrote with {@link EnyoDataBusSetHeatpumpTimeProgramV1}: when they
- * differ, the owner changed the program on the device. So it should write the
- * zone's reported `levelTemperaturesC` along (unchanged unless it means to
- * change them) — a write without them keeps the device's setpoints, which the
- * reported program then carries and the written one does not.
+ * **Telling an owner change apart** (what the energy manager does after a
+ * write): compare only the schedule, with
+ * {@link heatpumpTimeProgramSchedulesEqual} — a changed setpoint
+ * (`levelTemperaturesC`) is not a program change.
+ * - The reported schedule equals the written one → the write is in effect.
+ * - It equals the owner's (or the reading is older than the write, see
+ *   `updatedAtMs`) → the write has not arrived yet: wait, and send it again
+ *   after a while. Never take this for an owner change.
+ * - It equals neither → the owner changed the program on the device: end the
+ *   change and write nothing back.
+ *
+ * When the change ends, the owner's schedule is written back with the zone's
+ * **current** `levelTemperaturesC`, so a setpoint the owner changed meanwhile
+ * stays.
  *
  * @param a - The first program.
  * @param b - The second program.
@@ -130,16 +140,38 @@ function weekTimeline(program: EnyoHeatpumpWritableTimeProgram): string[] {
  * @example
  * ```ts
  * const reported = appliance.heatpump.heatingCircuits[0].timeProgram;
- * if (reported && !heatpumpTimeProgramsEqual(reported, written)) {
+ * if (reported && !heatpumpTimeProgramSchedulesEqual(reported, written)
+ *     && !heatpumpTimeProgramSchedulesEqual(reported, owners)) {
  *     // the owner changed the program on the device — end the change, write nothing back
  * }
  * ```
  */
-export function heatpumpTimeProgramsEqual(a: EnyoHeatpumpWritableTimeProgram, b: EnyoHeatpumpWritableTimeProgram): boolean {
-    if (!levelTemperaturesEqual(a.levelTemperaturesC, b.levelTemperaturesC)) return false;
+export function heatpumpTimeProgramSchedulesEqual(a: EnyoHeatpumpWritableTimeProgram, b: EnyoHeatpumpWritableTimeProgram): boolean {
     const left = weekTimeline(a);
     const right = weekTimeline(b);
     return left.length === right.length && left.every((key, i) => key === right[i]);
+}
+
+/**
+ * Whether two time programs are the same: the same schedule
+ * ({@link heatpumpTimeProgramSchedulesEqual}) and the same
+ * `levelTemperaturesC` (an absent one equals an empty one).
+ *
+ * Use it where the setpoints matter too, e.g. to skip a write the device
+ * already holds. To notice an owner change after a write, compare only the
+ * schedule with {@link heatpumpTimeProgramSchedulesEqual}.
+ *
+ * @param a - The first program.
+ * @param b - The second program.
+ * @returns `true` when both run the same schedule at the same setpoints.
+ *
+ * @example
+ * ```ts
+ * if (reported && heatpumpTimeProgramsEqual(reported, wanted)) return; // already on the device
+ * ```
+ */
+export function heatpumpTimeProgramsEqual(a: EnyoHeatpumpWritableTimeProgram, b: EnyoHeatpumpWritableTimeProgram): boolean {
+    return levelTemperaturesEqual(a.levelTemperaturesC, b.levelTemperaturesC) && heatpumpTimeProgramSchedulesEqual(a, b);
 }
 
 /**
