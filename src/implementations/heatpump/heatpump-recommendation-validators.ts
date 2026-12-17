@@ -186,6 +186,26 @@ function checkParams(type: EnyoHeatpumpRecommendationTypeEnum, params: unknown, 
     }
 }
 
+/**
+ * Checks a recommendation's `benefit` — a known kind and a finite value
+ * greater than `0`, at most `100` for `LessElectricityPercent` — and appends
+ * the problems to `errors`. A missing benefit fails both checks.
+ *
+ * @param value - The `benefit` as received.
+ * @param errors - Receives the problems.
+ */
+function checkBenefit(value: unknown, errors: string[]): void {
+    const benefit = (typeof value === 'object' && value !== null ? value : {}) as {kind?: unknown; value?: unknown};
+    if (typeof benefit.kind !== 'string' || !BENEFIT_KINDS.has(benefit.kind)) {
+        errors.push(`benefit.kind "${String(benefit.kind)}" is not a valid benefit kind`);
+    }
+    if (!isFiniteNumber(benefit.value) || benefit.value <= 0) {
+        errors.push('benefit.value must be a finite number greater than 0');
+    } else if (benefit.kind === EnyoHeatpumpRecommendationBenefitKindEnum.LessElectricityPercent && benefit.value > 100) {
+        errors.push(`benefit.value ${benefit.value} % must be at most 100`);
+    }
+}
+
 /** The time-program levels a night setback period may have. */
 const SETBACK_LEVELS = new Set<string>([EnyoHeatpumpTimeProgramLevelEnum.Reduced, EnyoHeatpumpTimeProgramLevelEnum.Off]);
 
@@ -212,9 +232,9 @@ function checkSetbackPeriod(entry: unknown, field: string, errors: string[]): vo
 
 /**
  * Checks the params of a `NightSetbackRemoval`: a circuit index, a known
- * `holdBy`, at least one well-formed setback period at `Reduced` or `Off`, a
- * positive whole number of trial days, and — when both are set — a setback
- * setpoint below the comfort setpoint. Pushes a message per problem.
+ * `holdBy`, at least one well-formed setback period at `Reduced` or `Off`,
+ * and — when both are set — a setback setpoint below the comfort setpoint.
+ * Pushes a message per problem.
  *
  * @param p - The params as received.
  * @param errors - Collects the error messages.
@@ -231,9 +251,6 @@ function checkNightSetbackRemovalParams(p: Record<string, unknown>, errors: stri
     } else {
         (p.setbackPeriods as unknown[]).forEach((entry, i) => checkSetbackPeriod(entry, `params.setbackPeriods[${i}]`, errors));
     }
-    if (!Number.isInteger(p.trialDays) || (p.trialDays as number) <= 0) {
-        errors.push('params.trialDays must be a positive integer');
-    }
     checkOptionalFinite(p.comfortTemperatureC, 'params.comfortTemperatureC', errors);
     checkOptionalFinite(p.setbackTemperatureC, 'params.setbackTemperatureC', errors);
     if (isFiniteNumber(p.comfortTemperatureC) && isFiniteNumber(p.setbackTemperatureC)
@@ -249,6 +266,8 @@ function checkNightSetbackRemovalParams(p: Record<string, unknown>, errors: stri
  * Errors:
  * - `id` is empty.
  * - `type`, `cause` or `benefit.kind` is not a known value.
+ * - `benefit` is missing — except for `NightSetbackRemoval`, where it may be
+ *   omitted (no estimate) and is checked only when present.
  * - `area` does not match `type`: `SolarHotWaterBoost` → `SolarHotWater`,
  *   `PreHeat` → `CostOptimizedHeating`, `HeatingCurveLowering` → `HeatingCurve`,
  *   `LegionellaProgramShift` → `LegionellaProgram`, `NightSetbackRemoval` →
@@ -269,9 +288,8 @@ function checkNightSetbackRemovalParams(p: Record<string, unknown>, errors: stri
  *   `OneTime`, lies outside `window`.
  * - For `NightSetbackRemoval`: `holdBy` is missing or not a
  *   {@link EnyoHeatpumpNightSetbackHoldEnum} value, `setbackPeriods` is empty,
- *   a period is malformed or not at `Reduced` / `Off`, `trialDays` is not a
- *   positive whole number, or `setbackTemperatureC` is not below
- *   `comfortTemperatureC`.
+ *   a period is malformed or not at `Reduced` / `Off`, or
+ *   `setbackTemperatureC` is not below `comfortTemperatureC`.
  * - `floorTemperatureC` is set but not finite.
  *
  * Whether the heat pump offers the area, or `Permanent` (which needs
@@ -335,14 +353,9 @@ export function validateHeatpumpRecommendation(
         errors.push('validUntilIso must be an ISO 8601 timestamp');
     }
 
-    const benefit = (r.benefit ?? {}) as {kind?: unknown; value?: unknown};
-    if (typeof benefit.kind !== 'string' || !BENEFIT_KINDS.has(benefit.kind)) {
-        errors.push(`benefit.kind "${String(benefit.kind)}" is not a valid benefit kind`);
-    }
-    if (!isFiniteNumber(benefit.value) || benefit.value <= 0) {
-        errors.push('benefit.value must be a finite number greater than 0');
-    } else if (benefit.kind === EnyoHeatpumpRecommendationBenefitKindEnum.LessElectricityPercent && benefit.value > 100) {
-        errors.push(`benefit.value ${benefit.value} % must be at most 100`);
+    // A night setback removal may come without a benefit (no estimate); every other type needs one.
+    if (r.benefit !== undefined || type !== EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval) {
+        checkBenefit(r.benefit, errors);
     }
 
     if (r.timeline !== undefined) {

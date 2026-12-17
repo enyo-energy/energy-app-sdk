@@ -886,7 +886,14 @@ export enum EnyoHeatpumpControlAreaEnum {
      * writing the program without the setback via
      * {@link EnyoDataBusSetHeatpumpTimeProgramV1} or by holding the circuit on
      * comfort via {@link EnyoDataBusHeatpumpProgramSwitchV3} (see
-     * {@link EnyoHeatpumpNightSetbackHoldEnum}).
+     * {@link EnyoHeatpumpNightSetbackHoldEnum}). A night setback works against
+     * the curve optimisation — it judges the curve by the rooms, and the
+     * setback with its morning recovery spoils that and costs electricity — so
+     * it is always offered for a circuit with `curveOptimization` rooms and a
+     * night setback that can be held, and once accepted it stays until the
+     * customer resets it. On the hand-over to `Auto` a written program stays
+     * on the device, while a comfort hold is dropped and the curve
+     * optimisation holds comfort itself.
      */
     HeatingCurve = 'heating-curve',
     /**
