@@ -1,5 +1,6 @@
 import {EnyoHeatpumpControlAreaEnum, HEATPUMP_CURVE_OPTIMIZATION_MAX_LOWERING_K} from '../../types/enyo-heatpump-appliance.js';
 import {
+    EnyoHeatpumpNightSetbackHoldEnum,
     EnyoHeatpumpPreHeatTargetEnum,
     EnyoHeatpumpRecommendation,
     EnyoHeatpumpRecommendationAnswerEnum,
@@ -18,6 +19,9 @@ import {
     EnyoDataBusResetHeatpumpRecommendationV1,
 } from '../../types/enyo-data-bus-value.js';
 import {legionellaSlotErrors, legionellaSlotsEqual} from '../legionella/legionella-validators.js';
+import {validateHeatpumpTimeProgram} from './heatpump-metadata-validators.js';
+import {EnyoHeatpumpTimeProgramLevelEnum} from '../../types/enyo-heatpump-appliance.js';
+import type {EnyoHeatpumpTimeProgramPeriod} from '../../types/enyo-heatpump-appliance.js';
 import type {EnyoLegionellaSlot} from '../../types/enyo-legionella.js';
 
 /**
@@ -42,6 +46,7 @@ const AREA_OF_TYPE: Record<EnyoHeatpumpRecommendationTypeEnum, EnyoHeatpumpContr
     [EnyoHeatpumpRecommendationTypeEnum.PreHeat]: EnyoHeatpumpControlAreaEnum.CostOptimizedHeating,
     [EnyoHeatpumpRecommendationTypeEnum.HeatingCurveLowering]: EnyoHeatpumpControlAreaEnum.HeatingCurve,
     [EnyoHeatpumpRecommendationTypeEnum.LegionellaProgramShift]: EnyoHeatpumpControlAreaEnum.LegionellaProgram,
+    [EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval]: EnyoHeatpumpControlAreaEnum.HeatingCurve,
 };
 
 /** The executions each recommendation type allows. */
@@ -50,11 +55,13 @@ const EXECUTIONS_OF_TYPE: Record<EnyoHeatpumpRecommendationTypeEnum, EnyoHeatpum
     [EnyoHeatpumpRecommendationTypeEnum.PreHeat]: [OneTime],
     [EnyoHeatpumpRecommendationTypeEnum.HeatingCurveLowering]: [Permanent, Manual],
     [EnyoHeatpumpRecommendationTypeEnum.LegionellaProgramShift]: [OneTime, Permanent, Manual],
+    [EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval]: [Permanent],
 };
 
 const CAUSES = new Set<string>(Object.values(EnyoHeatpumpRecommendationCauseEnum));
 const BENEFIT_KINDS = new Set<string>(Object.values(EnyoHeatpumpRecommendationBenefitKindEnum));
 const PRE_HEAT_TARGETS = new Set<string>(Object.values(EnyoHeatpumpPreHeatTargetEnum));
+const NIGHT_SETBACK_HOLDS = new Set<string>(Object.values(EnyoHeatpumpNightSetbackHoldEnum));
 
 /**
  * Whether a value is a parseable ISO 8601 timestamp.
@@ -173,6 +180,65 @@ function checkParams(type: EnyoHeatpumpRecommendationTypeEnum, params: unknown, 
             checkOptionalFinite(p.targetTemperatureC, 'params.targetTemperatureC', errors);
             break;
         }
+        case EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval:
+            checkNightSetbackRemovalParams(p, errors);
+            break;
+    }
+}
+
+/** The time-program levels a night setback period may have. */
+const SETBACK_LEVELS = new Set<string>([EnyoHeatpumpTimeProgramLevelEnum.Reduced, EnyoHeatpumpTimeProgramLevelEnum.Off]);
+
+/**
+ * Checks one entry of `setbackPeriods`: an object, a well-formed time-program
+ * period, at `Reduced` or `Off`. Errors name the entry by its own index.
+ *
+ * @param entry - The entry as received.
+ * @param field - The entry's path, e.g. `params.setbackPeriods[2]`.
+ * @param errors - Collects the error messages.
+ */
+function checkSetbackPeriod(entry: unknown, field: string, errors: string[]): void {
+    if (typeof entry !== 'object' || entry === null) {
+        errors.push(`${field} must be an object`);
+        return;
+    }
+    const period = entry as EnyoHeatpumpTimeProgramPeriod;
+    const result = validateHeatpumpTimeProgram({defaultLevel: EnyoHeatpumpTimeProgramLevelEnum.Comfort, periods: [period]});
+    errors.push(...result.errors.map((error) => error.replace('periods[0]', field)));
+    if (!SETBACK_LEVELS.has(period.level)) {
+        errors.push(`${field}.level must be Reduced or Off, got ${String(period.level)}`);
+    }
+}
+
+/**
+ * Checks the params of a `NightSetbackRemoval`: a circuit index, a known
+ * `holdBy`, at least one well-formed setback period at `Reduced` or `Off`, a
+ * positive whole number of trial days, and — when both are set — a setback
+ * setpoint below the comfort setpoint. Pushes a message per problem.
+ *
+ * @param p - The params as received.
+ * @param errors - Collects the error messages.
+ */
+function checkNightSetbackRemovalParams(p: Record<string, unknown>, errors: string[]): void {
+    if (!Number.isInteger(p.heatingCircuitIndex) || (p.heatingCircuitIndex as number) < 0) {
+        errors.push('params.heatingCircuitIndex must be a non-negative integer');
+    }
+    if (typeof p.holdBy !== 'string' || !NIGHT_SETBACK_HOLDS.has(p.holdBy)) {
+        errors.push(`params.holdBy must be an EnyoHeatpumpNightSetbackHoldEnum value, got ${String(p.holdBy)}`);
+    }
+    if (!Array.isArray(p.setbackPeriods) || p.setbackPeriods.length === 0) {
+        errors.push('params.setbackPeriods must contain at least one period');
+    } else {
+        (p.setbackPeriods as unknown[]).forEach((entry, i) => checkSetbackPeriod(entry, `params.setbackPeriods[${i}]`, errors));
+    }
+    if (!Number.isInteger(p.trialDays) || (p.trialDays as number) <= 0) {
+        errors.push('params.trialDays must be a positive integer');
+    }
+    checkOptionalFinite(p.comfortTemperatureC, 'params.comfortTemperatureC', errors);
+    checkOptionalFinite(p.setbackTemperatureC, 'params.setbackTemperatureC', errors);
+    if (isFiniteNumber(p.comfortTemperatureC) && isFiniteNumber(p.setbackTemperatureC)
+        && p.setbackTemperatureC >= p.comfortTemperatureC) {
+        errors.push('params.setbackTemperatureC must be below params.comfortTemperatureC');
     }
 }
 
@@ -185,10 +251,11 @@ function checkParams(type: EnyoHeatpumpRecommendationTypeEnum, params: unknown, 
  * - `type`, `cause` or `benefit.kind` is not a known value.
  * - `area` does not match `type`: `SolarHotWaterBoost` → `SolarHotWater`,
  *   `PreHeat` → `CostOptimizedHeating`, `HeatingCurveLowering` → `HeatingCurve`,
- *   `LegionellaProgramShift` → `LegionellaProgram`.
+ *   `LegionellaProgramShift` → `LegionellaProgram`, `NightSetbackRemoval` →
+ *   `HeatingCurve`.
  * - `execution` does not match `type`: `HeatingCurveLowering` only
- *   `Permanent` or `Manual`, `LegionellaProgramShift` any, the others only
- *   `OneTime`.
+ *   `Permanent` or `Manual`, `NightSetbackRemoval` only `Permanent`,
+ *   `LegionellaProgramShift` any, the others only `OneTime`.
  * - `window` is missing for `OneTime`, or a window (also in `timeline`) is
  *   not two ISO 8601 timestamps with start before end.
  * - `validUntilIso` (or `params.heatingOnsetIso`) is not an ISO 8601 timestamp.
@@ -200,10 +267,17 @@ function checkParams(type: EnyoHeatpumpRecommendationTypeEnum, params: unknown, 
  * - For `LegionellaProgramShift`: a slot is malformed, `proposedSlot` equals
  *   `currentSlot`, `nextRunIso` is not an ISO 8601 timestamp or, for
  *   `OneTime`, lies outside `window`.
+ * - For `NightSetbackRemoval`: `holdBy` is missing or not a
+ *   {@link EnyoHeatpumpNightSetbackHoldEnum} value, `setbackPeriods` is empty,
+ *   a period is malformed or not at `Reduced` / `Off`, `trialDays` is not a
+ *   positive whole number, or `setbackTemperatureC` is not below
+ *   `comfortTemperatureC`.
  * - `floorTemperatureC` is set but not finite.
  *
  * Whether the heat pump offers the area, or `Permanent` (which needs
  * `HeatingCurveOffset`, or `LegionellaSchedule` for the legionella program),
+ * or the feature a night setback `holdBy` needs (`TimeProgramSchedule`, or
+ * `ProgramSwitch` with a circuit listing `Comfort`),
  * or a `TimeOnly` device can take the proposed slot, is not checked here — that needs the metadata, see
  * {@link availableHeatpumpControlModes}.
  *

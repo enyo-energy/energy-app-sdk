@@ -1,4 +1,4 @@
-import type {EnyoHeatpumpControlAreaEnum} from './enyo-heatpump-appliance.js';
+import type {EnyoHeatpumpControlAreaEnum, EnyoHeatpumpTimeProgramPeriod} from './enyo-heatpump-appliance.js';
 import type {EnyoLegionellaSlot} from './enyo-legionella.js';
 
 /**
@@ -19,6 +19,16 @@ export enum EnyoHeatpumpRecommendationTypeEnum {
      * heating rod gets.
      */
     LegionellaProgramShift = 'legionella-program-shift',
+    /**
+     * Take out the night setback of a heating circuit's time program: the
+     * circuit runs at its comfort setpoint around the clock, so the heat pump
+     * no longer has to heat the rooms back up hard every morning. Area
+     * {@link EnyoHeatpumpControlAreaEnum.HeatingCurve}. The energy manager tries
+     * it for {@link EnyoHeatpumpNightSetbackRemovalParams.trialDays} and puts the
+     * setback back by itself when it saved no electricity. How it holds the
+     * circuit on comfort is {@link EnyoHeatpumpNightSetbackRemovalParams.holdBy}.
+     */
+    NightSetbackRemoval = 'night-setback-removal',
 }
 
 /**
@@ -34,6 +44,12 @@ export enum EnyoHeatpumpRecommendationCauseEnum {
     CheapHours = 'cheap-hours',
     /** The rooms are warm enough to need less heat. */
     RoomsWarmEnough = 'rooms-warm-enough',
+    /**
+     * The heat pump has to heat the rooms back up after a setback (e.g. every
+     * morning after the night setback), which costs more electricity than
+     * keeping them warm.
+     */
+    SetbackRecovery = 'setback-recovery',
 }
 
 /**
@@ -148,6 +164,13 @@ export enum EnyoHeatpumpRecommendationStopReasonEnum {
     ChangedOnDevice = 'changed-on-device',
     /** The device ran it but it did not succeed, e.g. a legionella run that did not reach its temperature. */
     Failed = 'failed',
+    /**
+     * Tried for its trial period, it saved no electricity, so the energy
+     * manager put everything back as before — e.g. a
+     * {@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval} whose
+     * heating electricity per degree day did not fall by enough (the enyo energy manager asks for at least 3 %).
+     */
+    NoSavings = 'no-savings',
 }
 
 /** A time window, as two ISO 8601 timestamps. */
@@ -286,6 +309,100 @@ export interface EnyoLegionellaProgramShiftParams {
     targetTemperatureC?: number;
 }
 
+/**
+ * How the energy manager holds a circuit on comfort for an accepted
+ * {@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval}
+ * ({@link EnyoHeatpumpNightSetbackRemovalParams.holdBy}).
+ *
+ * The rule: {@link TimeProgram} when the heat pump declares
+ * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgramSchedule}
+ * (and the circuit reports its `timeProgram`); otherwise
+ * {@link ProgramSwitch} when it declares
+ * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.ProgramSwitch} and the
+ * circuit lists `Comfort`; otherwise the recommendation is not offered.
+ */
+export enum EnyoHeatpumpNightSetbackHoldEnum {
+    /**
+     * The energy manager writes the circuit's time program with the setback
+     * taken out, via {@link EnyoDataBusSetHeatpumpTimeProgramV1}: every period
+     * at `Reduced` / `Off` becomes `Comfort`, and so does a `defaultLevel` of
+     * `Reduced` / `Off`; everything else (other periods, setpoints) is kept.
+     * The device then runs comfort around the clock on its own, also without
+     * the energy manager. Needs
+     * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgramSchedule}
+     * and a circuit reporting its
+     * {@link EnyoHeatpumpApplianceHeatingCircuit.timeProgram}.
+     *
+     * The energy manager remembers the owner's program and writes it back with
+     * `restored: true` (with the zone's current setpoints) on a reset or a
+     * {@link EnyoHeatpumpRecommendationStopReasonEnum.NoSavings} abort. When the
+     * owner changes the program on the device meanwhile (the reported schedule
+     * equals neither the written nor the owner's, see
+     * {@link heatpumpTimeProgramSchedulesEqual} — a reading still showing the
+     * owner's schedule only means the write has not arrived yet, and a changed
+     * setpoint is no program change), the energy manager ends the
+     * recommendation as `Aborted` with
+     * {@link EnyoHeatpumpRecommendationStopReasonEnum.ChangedOnDevice} and
+     * writes nothing back — the owner's new program stays.
+     *
+     * The device's program **is** changed: the app's texts must not say that
+     * the program stays as it is.
+     */
+    TimeProgram = 'time-program',
+    /**
+     * The energy manager holds the circuit on comfort with
+     * {@link EnyoDataBusHeatpumpProgramSwitchV3} wherever its time program
+     * would lower it, re-sent about every 15 minutes. The device's time program
+     * itself is not changed. Needs
+     * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.ProgramSwitch} and a
+     * circuit listing {@link EnyoHeatpumpProgramModeEnum.Comfort} in its
+     * `supportedProgramModes`.
+     */
+    ProgramSwitch = 'program-switch',
+}
+
+/** The parameters of a {@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval}. */
+export interface EnyoHeatpumpNightSetbackRemovalParams {
+    /** The {@link EnyoHeatpumpApplianceHeatingCircuit.index} of the circuit. */
+    heatingCircuitIndex: number;
+    /**
+     * How the energy manager holds the circuit on comfort once accepted —
+     * by writing the time program without the setback
+     * ({@link EnyoHeatpumpNightSetbackHoldEnum.TimeProgram}, preferred when
+     * possible) or by a comfort switch
+     * ({@link EnyoHeatpumpNightSetbackHoldEnum.ProgramSwitch}). The app picks
+     * its texts by it.
+     */
+    holdBy: EnyoHeatpumpNightSetbackHoldEnum;
+    /**
+     * The times the circuit runs below comfort, worked out from its
+     * {@link EnyoHeatpumpApplianceHeatingCircuit.timeProgram} (which must be in
+     * effect, `active !== false`), and that it runs at comfort instead: the
+     * program's periods at {@link EnyoHeatpumpTimeProgramLevelEnum.Reduced} /
+     * {@link EnyoHeatpumpTimeProgramLevelEnum.Off}, and — for a program whose
+     * `defaultLevel` is `Reduced` or `Off` with `Comfort` periods during the
+     * day — the gaps between those comfort periods, at the default level. Not
+     * empty; each has level `Reduced` or `Off`.
+     */
+    setbackPeriods: EnyoHeatpumpTimeProgramPeriod[];
+    /** The circuit's comfort setpoint in °C, when the device reports it. */
+    comfortTemperatureC?: number;
+    /**
+     * The circuit's setpoint in °C during the setback, when the device reports
+     * it. Below {@link comfortTemperatureC} when both are known.
+     */
+    setbackTemperatureC?: number;
+    /**
+     * Heating days the energy manager tries it before it judges the saving —
+     * days that needed heating; mild days do not count, so the trial lasts
+     * until that many have passed. A positive whole number. When it saved nothing, the energy manager puts the setback
+     * back and reports `Aborted` with
+     * {@link EnyoHeatpumpRecommendationStopReasonEnum.NoSavings}; otherwise it
+     * stays `Active`.
+     */
+    trialDays: number;
+}
+
 /** Heat domestic hot water in the solar window — carried out once. */
 export interface EnyoHeatpumpSolarHotWaterBoostRecommendation extends EnyoHeatpumpRecommendationBase {
     type: EnyoHeatpumpRecommendationTypeEnum.SolarHotWaterBoost;
@@ -342,6 +459,50 @@ export interface EnyoLegionellaProgramShiftRecommendation extends EnyoHeatpumpRe
 }
 
 /**
+ * Take out the night setback of a heating circuit — applied and held by the
+ * energy manager ({@link EnyoHeatpumpRecommendationExecutionEnum.Permanent}),
+ * in one of two ways ({@link EnyoHeatpumpNightSetbackRemovalParams.holdBy}):
+ * - {@link EnyoHeatpumpNightSetbackHoldEnum.TimeProgram}: it writes the
+ *   circuit's time program with the setback taken out via
+ *   {@link EnyoDataBusSetHeatpumpTimeProgramV1} and writes the owner's program
+ *   back (`restored: true`) on a reset or a
+ *   {@link EnyoHeatpumpRecommendationStopReasonEnum.NoSavings} abort. Needs
+ *   {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgramSchedule} and
+ *   a circuit reporting its `timeProgram`. An owner change of the program on
+ *   the device ends it as `Aborted` /
+ *   {@link EnyoHeatpumpRecommendationStopReasonEnum.ChangedOnDevice}, with
+ *   nothing written back.
+ * - {@link EnyoHeatpumpNightSetbackHoldEnum.ProgramSwitch}: it switches the
+ *   circuit to comfort with {@link EnyoDataBusHeatpumpProgramSwitchV3}
+ *   wherever its time program would lower it. Needs
+ *   {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.ProgramSwitch} and a
+ *   circuit listing {@link EnyoHeatpumpProgramModeEnum.Comfort}. The device's
+ *   time program itself is not changed. The energy manager decides one mode
+ *   per circuit: the hold replaces `Program`; eco in expensive hours and a
+ *   vacation keep their precedence. A reset or a `NoSavings` abort drops only
+ *   the hold, so it never ends another switch on the circuit.
+ *
+ * Which way: `TimeProgram` where the heat pump declares `TimeProgramSchedule`
+ * (and the circuit reports its `timeProgram`); otherwise `ProgramSwitch`
+ * where it declares `ProgramSwitch` and the circuit lists `Comfort`;
+ * otherwise the recommendation is not offered. With `TimeProgram`, eco in expensive hours and a vacation still switch the
+ * circuit with {@link EnyoDataBusHeatpumpProgramSwitchV3} on top of the
+ * written program, and `Program` afterwards returns it to that program —
+ * comfort around the clock.
+ *
+ * Only offered and judged in the heating season. Adjusting the setback (a
+ * smaller setback instead of none) is not part of this type; writing
+ * `levelTemperaturesC` with {@link EnyoDataBusSetHeatpumpTimeProgramV1} makes
+ * it possible later.
+ */
+export interface EnyoHeatpumpNightSetbackRemovalRecommendation extends EnyoHeatpumpRecommendationBase {
+    type: EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval;
+    area: EnyoHeatpumpControlAreaEnum.HeatingCurve;
+    execution: EnyoHeatpumpRecommendationExecutionEnum.Permanent;
+    params: EnyoHeatpumpNightSetbackRemovalParams;
+}
+
+/**
  * One open proposal of the energy manager for a heat pump, sent in
  * {@link EnyoDataBusHeatpumpRecommendationsV1}. A discriminated union over
  * `type`: narrowing on it types `area`, `execution`, `window` and `params`.
@@ -352,4 +513,5 @@ export type EnyoHeatpumpRecommendation =
     | EnyoHeatpumpSolarHotWaterBoostRecommendation
     | EnyoHeatpumpPreHeatRecommendation
     | EnyoHeatpumpHeatingCurveLoweringRecommendation
-    | EnyoLegionellaProgramShiftRecommendation;
+    | EnyoLegionellaProgramShiftRecommendation
+    | EnyoHeatpumpNightSetbackRemovalRecommendation;

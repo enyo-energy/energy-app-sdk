@@ -38,6 +38,7 @@ import type {
     EnyoHeatpumpApplianceMetadata,
     EnyoHeatpumpApplianceSgReadyRelay,
     EnyoHeatpumpTimeProgram,
+    EnyoHeatpumpTimeProgramWriteLimits,
 } from '../../types/enyo-heatpump-appliance.js';
 
 /**
@@ -460,12 +461,51 @@ export function assertValidHeatpumpHeatingCurve(curve: EnyoHeatpumpApplianceHeat
 }
 
 /**
+ * Checks the {@link EnyoHeatpumpTimeProgram.writeLimits} a zone reports:
+ * `maxPeriodsPerDay` and `granularityMinutes` positive whole numbers (the
+ * grid at most a day), `levels` a non-empty list of known levels,
+ * `levelTemperaturesWritable` a boolean.
+ *
+ * @param limits - The reported write limits.
+ * @returns One message per problem; empty when the limits are well-formed.
+ */
+function timeProgramWriteLimitsErrors(limits: EnyoHeatpumpTimeProgramWriteLimits): string[] {
+    if (typeof limits !== 'object' || limits === null) return ['writeLimits must be an object'];
+    const errors: string[] = [];
+    const positiveInteger = (value: unknown) => Number.isInteger(value) && (value as number) > 0;
+    if (limits.maxPeriodsPerDay !== undefined && !positiveInteger(limits.maxPeriodsPerDay)) {
+        errors.push('writeLimits.maxPeriodsPerDay must be a positive integer');
+    }
+    if (limits.granularityMinutes !== undefined
+        && (!positiveInteger(limits.granularityMinutes) || limits.granularityMinutes > MINUTES_PER_DAY)) {
+        errors.push('writeLimits.granularityMinutes must be a positive integer of at most 1440');
+    }
+    if (limits.levels !== undefined) {
+        if (!Array.isArray(limits.levels) || limits.levels.length === 0) {
+            errors.push('writeLimits.levels must be a non-empty list');
+        } else {
+            const unknown = limits.levels.filter((level) => !LEVELS.has(level));
+            if (unknown.length > 0) errors.push(`writeLimits.levels contains unknown level ${unknown.join(', ')}`);
+        }
+    }
+    if (limits.levelTemperaturesWritable !== undefined && typeof limits.levelTemperaturesWritable !== 'boolean') {
+        errors.push('writeLimits.levelTemperaturesWritable must be a boolean');
+    }
+    return errors;
+}
+
+/**
  * Validates a time program.
  *
  * Errors: an unknown `defaultLevel` or period `level`, an empty or out-of-range
  * `daysOfWeek` (`0` = Sunday … `6` = Saturday), a start / end time that is not
  * `HH:mm` (end may be `'24:00'`), a period whose start equals its end,
  * non-finite setpoints.
+ *
+ * Errors also for malformed `writeLimits`: `maxPeriodsPerDay` or
+ * `granularityMinutes` not a positive whole number (the grid at most a day),
+ * `levels` empty or with an unknown level, `levelTemperaturesWritable` not a
+ * boolean.
  *
  * Warnings: duplicate days within one period, periods overlapping each other
  * (consumers then let the later entry win), a level used by a period that has
@@ -490,6 +530,7 @@ export function validateHeatpumpTimeProgram(program: EnyoHeatpumpTimeProgram): H
         if (!LEVELS.has(level)) errors.push(`levelTemperaturesC: '${level}' is not a known level`);
         if (!isFiniteNumber(temperature)) errors.push(`levelTemperaturesC.${level} must be a finite number`);
     }
+    if (program.writeLimits !== undefined) errors.push(...timeProgramWriteLimitsErrors(program.writeLimits));
 
     /** Week-relative minute intervals per period, for the overlap check. */
     const intervals: { index: number; from: number; to: number }[] = [];
@@ -671,6 +712,8 @@ export function validateControlModeDefaults(
  *  - Legionella program of a DHW zone: errors and warnings from
  *    {@link validateLegionellaProgramMetadata}. Warning: `LegionellaSchedule`
  *    is declared but no zone reports `legionella`.
+ *  - Warning: `TimeProgramSchedule` is declared but no heating circuit or DHW
+ *    zone reports a `timeProgram`.
  *  - SG Ready relays: errors and warnings from {@link checkSgReadyRelays}.
  *  - Error: `controlModes` names an area that is not an
  *    `EnyoHeatpumpControlAreaEnum` member, or a mode that is not an
@@ -820,6 +863,10 @@ export function validateHeatpumpAdvancedMetadata(
     }
     if (declaresLegionellaSchedule && !dhwZones.some((zone) => zone.legionella !== undefined)) {
         warnings.push('LegionellaSchedule is declared but no domesticHotWater zone reports legionella');
+    }
+    if (features.includes(EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgramSchedule)
+        && ![...circuits, ...dhwZones].some((zone) => zone.timeProgram !== undefined)) {
+        warnings.push('TimeProgramSchedule is declared but no zone reports timeProgram — no program could ever be written');
     }
     checkSgReadyRelays(metadata.sgReadyRelays ?? [], metadata, errors, warnings);
 
