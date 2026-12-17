@@ -411,9 +411,12 @@ describe('validateHeatpumpRecommendation — night setback removal', () => {
             setbackPeriods: [{daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startTimeOfDay: '22:00', endTimeOfDay: '06:00', level: Level.Reduced}],
             comfortTemperatureC: 20,
             setbackTemperatureC: 16,
-            trialDays: 7,
         },
     };
+
+    it('still accepts the deprecated trialDays of 1.96.0 and ignores it', () => {
+        expect(errorsOf(invalid(NIGHT_SETBACK, {params: {...NIGHT_SETBACK.params, trialDays: 7}}))).toEqual([]);
+    });
 
     it('accepts a permanent removal in the heating curve area', () => {
         expect(errorsOf(NIGHT_SETBACK)).toEqual([]);
@@ -464,20 +467,47 @@ describe('validateHeatpumpRecommendation — night setback removal', () => {
         ]);
     });
 
-    it('requires positive whole trial days and a setback below comfort', () => {
+    it('requires a setback below comfort and a valid circuit index', () => {
         const withParams = (changes: Record<string, unknown>) => invalid(NIGHT_SETBACK, {params: {...NIGHT_SETBACK.params, ...changes}});
-        expect(errorsOf(withParams({trialDays: 0})).join()).toContain('trialDays');
-        expect(errorsOf(withParams({trialDays: 2.5})).join()).toContain('trialDays');
         expect(errorsOf(withParams({setbackTemperatureC: 20})).join()).toContain('below params.comfortTemperatureC');
         expect(errorsOf(withParams({heatingCircuitIndex: -1})).join()).toContain('heatingCircuitIndex');
         expect(errorsOf(withParams({comfortTemperatureC: undefined, setbackTemperatureC: undefined}))).toEqual([]);
     });
 
-    it('accepts an aborted status stopped for no savings', () => {
+    it('accepts a removal without a benefit, when there is no estimate', () => {
+        const {benefit: _benefit, ...withoutBenefit} = NIGHT_SETBACK;
+        const recommendation: EnyoHeatpumpNightSetbackRemovalRecommendation = withoutBenefit;
+        expect(errorsOf(recommendation)).toEqual([]);
+    });
+
+    it('still checks a benefit that is present', () => {
+        expect(errorsOf(invalid(NIGHT_SETBACK, {benefit: {kind: Benefit.LessElectricityPercent, value: 0}})))
+            .toEqual(['benefit.value must be a finite number greater than 0']);
+        expect(errorsOf(invalid(NIGHT_SETBACK, {benefit: {kind: 'money', value: 5}})))
+            .toEqual(['benefit.kind "money" is not a valid benefit kind']);
+        expect(errorsOf(invalid(NIGHT_SETBACK, {benefit: null})).join()).toContain('benefit.kind');
+    });
+
+    it('still requires a benefit for every other type', () => {
+        const {benefit: _benefit, ...withoutBenefit} = NIGHT_SETBACK;
+        const curveLowering = {
+            ...withoutBenefit,
+            id: 'hp-1:heating-curve-lowering:0',
+            type: Type.HeatingCurveLowering,
+            cause: Cause.RoomsWarmEnough,
+            params: {heatingCircuitIndex: 0, offsetK: -1, currentOffsetK: 0},
+        };
+        expect(errorsOf(curveLowering as unknown as EnyoHeatpumpRecommendation)).toEqual([
+            'benefit.kind "undefined" is not a valid benefit kind',
+            'benefit.value must be a finite number greater than 0',
+        ]);
+    });
+
+    it('accepts an aborted status stopped by a change on the device', () => {
         const status: EnyoDataBusHeatpumpRecommendationStatusV1 = {
             id: 'msg-1', type: 'message', message: EnyoDataBusMessageEnum.HeatpumpRecommendationStatusV1,
             source: EnyoSourceEnum.Device, applianceId: 'hp-1', timestampIso: '2026-12-24T06:00:00.000Z',
-            data: {recommendationId: NIGHT_SETBACK.id, state: State.Aborted, stopReason: StopReason.NoSavings},
+            data: {recommendationId: NIGHT_SETBACK.id, state: State.Aborted, stopReason: StopReason.ChangedOnDevice},
         };
         expect(validateHeatpumpRecommendationStatusMessage(status).errors).toEqual([]);
     });

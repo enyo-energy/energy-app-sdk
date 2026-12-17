@@ -579,9 +579,11 @@ export interface EnergyManagerSettingValues {
      * the active consumption tariff makes expensive, and
      * {@link EnyoHeatpumpProgramModeEnum.Program} once they are over — or
      * {@link EnyoHeatpumpProgramModeEnum.Comfort} for a circuit whose night
-     * setback the customer had removed with a comfort hold
-     * ({@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval} with
-     * {@link EnyoHeatpumpNightSetbackHoldEnum.ProgramSwitch}; with
+     * setback is held off with a comfort hold (an accepted
+     * {@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval} with
+     * {@link EnyoHeatpumpNightSetbackHoldEnum.ProgramSwitch}, which stays until
+     * the customer resets it, or after its hand-over to `Auto` the
+     * heating-curve optimisation holding comfort itself; with
      * {@link EnyoHeatpumpNightSetbackHoldEnum.TimeProgram} the written program
      * already runs comfort, so `Program` is right). The
      * temperatures are the user's own
