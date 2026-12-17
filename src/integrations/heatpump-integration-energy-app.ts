@@ -14,6 +14,7 @@ import {
     EnyoDataBusVacationStartedV1,
     EnyoDataBusVacationStoppedV1,
     EnyoDataBusSetLegionellaScheduleV1,
+    EnyoDataBusSetHeatpumpTimeProgramV1,
     EnyoDataBusLegionellaStatusV1,
     EnyoDataBusHeatpumpTemperaturesV1,
     EnyoDataBusHeatpumpValuesV1,
@@ -53,6 +54,7 @@ import {
     buildLegionellaStatusMessage,
     validateHeatpumpLegionellaSchedule
 } from "../implementations/legionella/legionella-validators.js";
+import {validateHeatpumpTimeProgramSchedule} from "../implementations/heatpump/heatpump-time-program-schedule.js";
 
 /** Default validity of a published heatpump flexibility offer, in seconds. */
 export const HEATPUMP_FLEXIBILITY_DEFAULT_VALID_FOR_SECONDS = 900;
@@ -185,6 +187,12 @@ export function combineHeatpumpControlAnswers(answers: EnyoCommandAcknowledgeAns
  *    {@link validateHeatpumpLegionellaSchedule} first and, once accepted,
  *    stores the slot as `legionella.energyManagerSlot`
  *    ({@link recordLegionellaSchedule}).
+ *  - `SetHeatpumpTimeProgramV1` — write the weekly time program of a heating
+ *    circuit or DHW zone into the device, or put the owner's program back
+ *    (optional: override {@link handleTimeProgramSchedule} and declare
+ *    {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgramSchedule}).
+ *    The base class validates it with
+ *    {@link validateHeatpumpTimeProgramSchedule} first.
  *  - `GridOperatorPowerLimitationV1` — §14a EnWG broadcast (handled in base).
  *
  * Publishes `HeatpumpFlexibilityAnnouncementV3` offers via
@@ -293,6 +301,10 @@ export abstract class HeatpumpIntegrationEnergyApp extends IntegrationEnergyApp 
         this.registerCommandHandler<EnyoDataBusSetLegionellaScheduleV1>(
             EnyoDataBusMessageEnum.SetLegionellaScheduleV1,
             (msg) => this.dispatchLegionellaSchedule(msg)
+        );
+        this.registerCommandHandler<EnyoDataBusSetHeatpumpTimeProgramV1>(
+            EnyoDataBusMessageEnum.SetHeatpumpTimeProgramV1,
+            (msg) => this.dispatchTimeProgramSchedule(msg)
         );
     }
 
@@ -1000,6 +1012,65 @@ export abstract class HeatpumpIntegrationEnergyApp extends IntegrationEnergyApp 
     }
 
     /**
+     * Handles a `SetHeatpumpTimeProgramV1` command: write
+     * `message.data.timeProgram` as the weekly time program of the heating
+     * circuit (`target: Room`) or DHW zone (`target: Dhw`) with index
+     * `message.data.index` (the first zone when omitted). Answers
+     * `NotSupported` by default. Override it and declare
+     * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgramSchedule},
+     * and report the zone's `timeProgram` (with `writeLimits` when the device
+     * restricts what can be written).
+     *
+     * What an implementation must do:
+     * - Write the program into the device's own time program, so it holds
+     *   even when the app or the energy manager is not running. It replaces
+     *   the zone's whole program: `defaultLevel`, `periods` and — when given —
+     *   `levelTemperaturesC`; without `levelTemperaturesC` keep the device's
+     *   setpoints. Translate it into the device's own format (e.g. per-day
+     *   switching times, or comfort windows on a reduced base).
+     * - Afterwards report the new program as the zone's `timeProgram` (read
+     *   back from the device where possible, e.g. with
+     *   `applianceManager.updateHeatpumpHeatingCircuit`). Do not keep the
+     *   owner's program yourself: the energy manager remembers it and sends it
+     *   back with `restored: true`.
+     * - Treat the message as idempotent: the same program again is
+     *   `Accepted`.
+     * - Answer `Rejected` (with `rejectionReason`) when the device cannot be
+     *   written right now (offline, locked, in a manual mode).
+     *
+     * The base class has already validated the message with
+     * {@link validateHeatpumpTimeProgramSchedule}: the data is well-formed,
+     * the feature is declared, the zone exists and reports a `timeProgram`,
+     * and the program fits its `writeLimits`.
+     *
+     * @param _message - The time program command.
+     * @returns `Accepted` once the program is written, `Rejected` (with
+     *   `rejectionReason`) when it cannot be written right now,
+     *   `NotSupported` when the integration does not support it.
+     *
+     * @example
+     * ```ts
+     * protected async handleTimeProgramSchedule(message: EnyoDataBusSetHeatpumpTimeProgramV1) {
+     *     const {target, index = 0, timeProgram} = message.data;
+     *     await this.device.writeWeekSchedule(target, index, toDeviceSchedule(timeProgram));
+     *     const written = fromDeviceSchedule(await this.device.readWeekSchedule(target, index));
+     *     if (target === EnyoHeatpumpControlTargetEnum.Room) {
+     *         await this.applianceManager.updateHeatpumpHeatingCircuit(message.applianceId, index, {timeProgram: written});
+     *     }
+     *     return {answer: EnyoCommandAcknowledgeAnswerEnum.Accepted};
+     * }
+     * ```
+     */
+    protected async handleTimeProgramSchedule(
+        _message: EnyoDataBusSetHeatpumpTimeProgramV1
+    ): Promise<IntegrationCommandResponse> {
+        return {
+            answer: EnyoCommandAcknowledgeAnswerEnum.NotSupported,
+            rejectionReason: 'Heatpump integration does not support SetHeatpumpTimeProgramV1',
+        };
+    }
+
+    /**
      * @inheritDoc
      */
     protected abstract handleGridOperatorPowerLimitation(
@@ -1272,6 +1343,23 @@ export abstract class HeatpumpIntegrationEnergyApp extends IntegrationEnergyApp 
         updatedZones[position] = {...zone, legionella: applyLegionellaSchedule(zone.legionella, message.data)};
         const {id: _id, ...rest} = appliance;
         await appliances.save({...rest, heatpump: {...appliance.heatpump!, domesticHotWater: updatedZones}}, message.applianceId);
+    }
+
+    /**
+     * Validates a `SetHeatpumpTimeProgramV1` against the metadata, then calls
+     * {@link handleTimeProgramSchedule}; a message that does not pass is
+     * answered right away. Only reached for the app's own heat pumps (see
+     * {@link IntegrationEnergyApp.extractApplianceId}).
+     */
+    private async dispatchTimeProgramSchedule(
+        message: EnyoDataBusSetHeatpumpTimeProgramV1
+    ): Promise<IntegrationCommandResponse> {
+        const metadata = await this.resolveHeatpumpMetadata(message.applianceId);
+        const validation = validateHeatpumpTimeProgramSchedule(message.data, metadata);
+        if (validation.answer !== EnyoCommandAcknowledgeAnswerEnum.Accepted) {
+            return validation;
+        }
+        return this.handleTimeProgramSchedule(message);
     }
 
     /** Validates a `VacationStoppedV1`, then calls {@link handleVacationStopped}. */

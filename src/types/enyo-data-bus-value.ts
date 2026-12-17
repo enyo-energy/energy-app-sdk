@@ -34,6 +34,7 @@ import type {
 import {EnyoEnergyPrices} from "./enyo-energy-prices.js";
 import {EnyoCurrencyEnum} from "./enyo-currency.js";
 import {EnyoHeatpumpApplianceModeEnum, EnyoHeatpumpProgramModeEnum} from "./enyo-heatpump-appliance.js";
+import type {EnyoHeatpumpTimeProgram} from "./enyo-heatpump-appliance.js";
 import type {EnyoCascadeStatusEnum} from "./enyo-meter-cascade.js";
 import type {
     EnyoFlexibilityHeatpumpTargetTypeEnum,
@@ -2185,6 +2186,8 @@ export enum EnyoDataBusMessageEnum {
     SetLegionellaScheduleV1 = 'SetLegionellaScheduleV1',
     /** A heatpump or heating rod reports a run of its legionella program: scheduled, running, completed or failed. Optional; only from appliances declaring the `LegionellaRunStatus` feature. */
     LegionellaStatusV1 = 'LegionellaStatusV1',
+    /** Control command: write the weekly time program of a heatpump's heating circuit or DHW zone into the device — a lasting change, or the owner's program put back. Only for heatpumps declaring the `TimeProgramSchedule` feature. */
+    SetHeatpumpTimeProgramV1 = 'SetHeatpumpTimeProgramV1',
     /** Live split of the grid power between the household (primary meter) and the meter cascade. Published by the core. */
     CascadeSplitUpdateV1 = 'CascadeSplitUpdateV1',
     /** One finished compressor cycle of a heatpump — start, stop, run time and context. Published by the core. */
@@ -4919,8 +4922,14 @@ export interface EnyoDataBusHeatpumpRecommendationAnswerV1 extends EnyoDataBusMe
  *   ({@link EnyoHeatpumpHeatingCurveLoweringParams.currentOffsetK} at the time
  *   of accepting), or put the owner's legionella slot back with
  *   {@link EnyoDataBusSetLegionellaScheduleV1} (`restored: true`), or — for a
- *   {@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval} — drop the
- *   comfort hold, so the circuit follows its time program again
+ *   {@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval} — undo it
+ *   by its {@link EnyoHeatpumpNightSetbackRemovalParams.holdBy}:
+ *   {@link EnyoHeatpumpNightSetbackHoldEnum.TimeProgram} writes the owner's
+ *   program back with {@link EnyoDataBusSetHeatpumpTimeProgramV1}
+ *   (`restored: true`) — unless the owner changed the program on the device
+ *   meanwhile, then nothing is written;
+ *   {@link EnyoHeatpumpNightSetbackHoldEnum.ProgramSwitch} drops the comfort
+ *   hold, so the circuit follows its time program again
  *   ({@link EnyoDataBusHeatpumpProgramSwitchV3} `Program`, unless another
  *   switch of the energy manager is running).
  * - {@link EnyoHeatpumpRecommendationExecutionEnum.Manual}: compute with the
@@ -6206,6 +6215,16 @@ export interface EnyoDataBusHeatpumpControlStatusV3 extends EnyoDataBusMessage {
  * side. The mode sets the base and an action raises above it: eco at 20 °C
  * plus a room action of +1 K gives 21 °C.
  *
+ * **Short changes only.** A switch is for changes of minutes to hours (eco in
+ * the expensive hours of a dynamic tariff, comfort on PV surplus). A lasting
+ * change to the schedule (a removed night setback, fixed high-price windows)
+ * is written into the device's program with
+ * {@link EnyoDataBusSetHeatpumpTimeProgramV1} instead. Because a switch is
+ * re-sent about every 15 minutes while it holds, integrations with a
+ * rate-limited control path (e.g. a vendor cloud with a daily request quota)
+ * should not declare `ProgramSwitch` and offer `TimeProgramSchedule`
+ * instead.
+ *
  * **Answer.** The receiving integration answers with an
  * {@link EnyoDataBusCommandAcknowledgeV1}: `Accepted` once the mode is
  * written, `Rejected` with a reason when the zone cannot be switched right
@@ -6543,6 +6562,116 @@ export interface EnyoDataBusSetLegionellaScheduleV1 extends EnyoDataBusMessage {
          * {@link EnyoDataBusCommandReasonDeviceSettingContext} for
          * {@link EnyoDeviceSettingEnum.HygieneProgramStart}.
          */
+        reason?: EnyoDataBusCommandReason;
+    };
+}
+
+/**
+ * Writes the weekly time program of a heat pump's heating circuit or
+ * domestic-hot-water zone into the device — or, with `restored`, puts the
+ * owner's own program back.
+ *
+ * A general-purpose command, not tied to one feature of the energy manager:
+ * every lasting change to a zone's weekly schedule goes through it. The night
+ * setback removal ({@link EnyoHeatpumpNightSetbackHoldEnum.TimeProgram}) is
+ * one user; others are an eco window in fixed expensive hours or a DHW
+ * charge window moved to cheap or sunny hours.
+ *
+ * **Sent by the energy manager to the heat pump integration**, only to heat
+ * pumps declaring
+ * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgramSchedule} and
+ * only for a zone that reports its
+ * {@link EnyoHeatpumpApplianceHeatingCircuit.timeProgram} /
+ * {@link EnyoHeatpumpApplianceDomesticHotWater.timeProgram}.
+ *
+ * - **Lasting changes.** Use it for changes that should hold for days or
+ *   longer: the same program for the whole day (a removed night setback, see
+ *   {@link EnyoHeatpumpNightSetbackHoldEnum.TimeProgram}), `Reduced`
+ *   periods in fixed expensive windows of a time-variable tariff, or a DHW
+ *   zone's charge window moved to cheap or sunny hours. For short
+ *   changes — eco in the expensive hours of a dynamic tariff, comfort on PV
+ *   surplus — {@link EnyoDataBusHeatpumpProgramSwitchV3} stays the tool: it
+ *   ends by itself and needs no restore.
+ * - **Written into the device.** The app writes the program into the
+ *   device's own time program, so it holds even when the app or the energy
+ *   manager is not running. It replaces the zone's whole program
+ *   (`defaultLevel`, `periods` and, when given and writable,
+ *   `levelTemperaturesC`).
+ * - **Idempotent.** The same program again is not an error; answer
+ *   `Accepted`.
+ * - **Reported back.** Once written, the app reports the new program as the
+ *   zone's `timeProgram` (read back from the device where it can), so the
+ *   energy manager and the app see what the device now runs.
+ * - **The owner's program stays with the energy manager.** The device keeps
+ *   only one program, so the energy manager remembers the owner's program
+ *   before its first write and sends it back with `restored: true` when its
+ *   change ends. It notices that the owner changed the program on the device
+ *   meanwhile by comparing the reported `timeProgram` with what it wrote
+ *   ({@link heatpumpTimeProgramsEqual}): when they differ, the owner's new
+ *   program wins — the energy manager ends its change and writes nothing
+ *   back.
+ * - **Within the device's limits.** The program fits the zone's
+ *   {@link EnyoHeatpumpTimeProgram.writeLimits} (periods per day, time grid,
+ *   levels, writable level setpoints).
+ *
+ * **Answer.** An {@link EnyoDataBusCommandAcknowledgeV1}: `Accepted` once the
+ * program is written; `Rejected` for malformed data or when the device cannot
+ * be written right now; `NotSupported` when the heat pump lacks the feature,
+ * the zone is unknown or reports no program, or the program lies outside the
+ * zone's `writeLimits`. Check it with
+ * {@link validateHeatpumpTimeProgramSchedule}; `HeatpumpIntegrationEnergyApp`
+ * does that before it calls `handleTimeProgramSchedule`.
+ *
+ * @example
+ * ```ts
+ * // Take out the night setback of circuit 0: comfort around the clock.
+ * const msg: EnyoDataBusSetHeatpumpTimeProgramV1 = {
+ *     id: 'msg-9',
+ *     type: 'message',
+ *     message: EnyoDataBusMessageEnum.SetHeatpumpTimeProgramV1,
+ *     source: EnyoSourceEnum.Device,
+ *     applianceId: 'heatpump-1',
+ *     timestampIso: '2026-12-17T06:00:00.000Z',
+ *     data: {
+ *         target: EnyoHeatpumpControlTargetEnum.Room,
+ *         index: 0,
+ *         timeProgram: {
+ *             defaultLevel: EnyoHeatpumpTimeProgramLevelEnum.Comfort,
+ *             periods: [],
+ *             levelTemperaturesC: {Comfort: 20, Reduced: 16},
+ *         },
+ *         reason: {type: EnyoDataBusCommandReasonTypeEnum.UserRequest},
+ *     },
+ * };
+ * ```
+ */
+export interface EnyoDataBusSetHeatpumpTimeProgramV1 extends EnyoDataBusMessage {
+    type: 'message';
+    message: EnyoDataBusMessageEnum.SetHeatpumpTimeProgramV1;
+    /** ID of the heat pump appliance whose zone is written. */
+    applianceId: string;
+    data: {
+        /** The kind of zone: a heating circuit's room or a DHW zone. */
+        target: EnyoHeatpumpControlTargetEnum.Room | EnyoHeatpumpControlTargetEnum.Dhw;
+        /**
+         * Index of the heating circuit or DHW zone, as in
+         * {@link EnyoHeatpumpApplianceHeatingCircuit.index} /
+         * {@link EnyoHeatpumpApplianceDomesticHotWater.index}. Omit for the
+         * first (or only) one.
+         */
+        index?: number;
+        /**
+         * The program to write: it replaces the zone's `defaultLevel` and
+         * `periods`, and its `levelTemperaturesC` when given. Without
+         * `levelTemperaturesC` the device keeps its setpoints per level.
+         */
+        timeProgram: Pick<EnyoHeatpumpTimeProgram, 'defaultLevel' | 'periods' | 'levelTemperaturesC'>;
+        /**
+         * `true` when this puts the owner's own program back — the one the
+         * zone reported before the energy manager's first write.
+         */
+        restored?: boolean;
+        /** Why, e.g. {@link EnyoDataBusCommandReasonTypeEnum.UserRequest} for an accepted recommendation. */
         reason?: EnyoDataBusCommandReason;
     };
 }

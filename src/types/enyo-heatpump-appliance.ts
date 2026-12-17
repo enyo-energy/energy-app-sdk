@@ -107,6 +107,13 @@ export enum EnyoHeatpumpApplianceAvailableFeaturesEnum {
      * zone which modes can be switched to in
      * {@link EnyoHeatpumpApplianceHeatingCircuit.supportedProgramModes} /
      * {@link EnyoHeatpumpApplianceDomesticHotWater.supportedProgramModes}.
+     *
+     * **Not for rate-limited control paths.** A switch lasts at most
+     * {@link HEATPUMP_PROGRAM_SWITCH_MAX_MINUTES} minutes, so the energy
+     * manager re-sends it about every 15 minutes for as long as it should
+     * hold. An integration whose control path is rate-limited (e.g. a vendor
+     * cloud with a daily request quota) should not declare this feature;
+     * offer {@link TimeProgramSchedule} for lasting changes instead.
      */
     ProgramSwitch = 'ProgramSwitch',
     /**
@@ -182,6 +189,31 @@ export enum EnyoHeatpumpApplianceAvailableFeaturesEnum {
      * progress.
      */
     LegionellaRunStatus = 'LegionellaRunStatus',
+    /**
+     * If the heatpump's app can write the weekly time program of a heating
+     * circuit or domestic-hot-water zone via
+     * {@link EnyoDataBusSetHeatpumpTimeProgramV1}. A general-purpose
+     * capability: whenever the energy manager changes a zone's weekly schedule
+     * for a lasting time, it writes it into the device's own program, which
+     * then holds without the energy manager running — e.g. a removed night
+     * setback ({@link EnyoHeatpumpNightSetbackHoldEnum.TimeProgram}), an eco
+     * window in the fixed expensive hours of a time-variable tariff, or a DHW
+     * charge window moved to cheap or sunny hours.
+     *
+     * Also the way to offer lasting changes for integrations that should not
+     * declare {@link ProgramSwitch} because their control path is rate-limited
+     * (e.g. a vendor cloud with a daily request quota): one write holds for
+     * days, where a program switch is re-sent every 15 minutes.
+     *
+     * Declare it only when the app overrides
+     * `HeatpumpIntegrationEnergyApp.handleTimeProgramSchedule`, and report
+     * the zone's {@link EnyoHeatpumpApplianceHeatingCircuit.timeProgram} /
+     * {@link EnyoHeatpumpApplianceDomesticHotWater.timeProgram} (with
+     * {@link EnyoHeatpumpTimeProgram.writeLimits} when the device restricts
+     * what can be written). A zone without a reported `timeProgram` is never
+     * written.
+     */
+    TimeProgramSchedule = 'TimeProgramSchedule',
 }
 
 /**
@@ -578,6 +610,43 @@ export interface EnyoHeatpumpTimeProgramPeriod {
 }
 
 /**
+ * What a device accepts when its time program is written with
+ * {@link EnyoDataBusSetHeatpumpTimeProgramV1}
+ * ({@link EnyoHeatpumpTimeProgram.writeLimits}). Every field is optional;
+ * an absent field means the device states no limit for it.
+ *
+ * {@link validateHeatpumpTimeProgramSchedule} answers a program that does not
+ * fit `NotSupported`, so the energy manager builds the program within these
+ * limits.
+ */
+export interface EnyoHeatpumpTimeProgramWriteLimits {
+    /**
+     * The most periods the device can store for one weekday (e.g. `3` for
+     * three switching periods per day). A period counts on the day it starts.
+     * A positive whole number.
+     */
+    maxPeriodsPerDay?: number;
+    /**
+     * The grid the device stores times on, in minutes (e.g. `15` or `30`):
+     * every `startTimeOfDay` / `endTimeOfDay` written must be a multiple of it
+     * after midnight. A positive whole number.
+     */
+    granularityMinutes?: number;
+    /**
+     * The levels the device accepts in periods and as `defaultLevel` (e.g.
+     * `[Comfort, Reduced]` for a device without `Off` and `Boost`). Not empty.
+     */
+    levels?: EnyoHeatpumpTimeProgramLevelEnum[];
+    /**
+     * Whether {@link EnyoHeatpumpTimeProgram.levelTemperaturesC} can be
+     * written. `false` means the setpoints per level stay as the device has
+     * them: a write must carry the reported `levelTemperaturesC` unchanged (or
+     * none).
+     */
+    levelTemperaturesWritable?: boolean;
+}
+
+/**
  * The weekly time program (Zeitprogramm) of a heating circuit or a
  * domestic-hot-water zone, as configured on the heatpump.
  *
@@ -608,6 +677,13 @@ export interface EnyoHeatpumpTimeProgram {
     active?: boolean;
     /** When the program was last read from the device, as epoch milliseconds */
     updatedAtMs?: number;
+    /**
+     * What the device accepts when the program is written with
+     * {@link EnyoDataBusSetHeatpumpTimeProgramV1} — only meaningful with
+     * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgramSchedule}.
+     * Absent means the device states no limit.
+     */
+    writeLimits?: EnyoHeatpumpTimeProgramWriteLimits;
 }
 
 /**
@@ -806,8 +882,11 @@ export enum EnyoHeatpumpControlAreaEnum {
      * In `Recommend` it also carries the
      * {@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval}: taking out
      * a circuit's night setback (its
-     * {@link EnyoHeatpumpApplianceHeatingCircuit.timeProgram}) by holding the
-     * circuit on comfort via {@link EnyoDataBusHeatpumpProgramSwitchV3}.
+     * {@link EnyoHeatpumpApplianceHeatingCircuit.timeProgram}), either by
+     * writing the program without the setback via
+     * {@link EnyoDataBusSetHeatpumpTimeProgramV1} or by holding the circuit on
+     * comfort via {@link EnyoDataBusHeatpumpProgramSwitchV3} (see
+     * {@link EnyoHeatpumpNightSetbackHoldEnum}).
      */
     HeatingCurve = 'heating-curve',
     /**
@@ -917,7 +996,11 @@ export interface EnyoHeatpumpApplianceDomesticHotWater {
     maxTemperatureC?: number;    /**
      * The weekly time program of this DHW zone (when the tank is charged to
      * which temperature), if the heatpump reports one. See
-     * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgram}.
+     * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgram}. With
+     * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgramSchedule}
+     * the energy manager can write it via
+     * {@link EnyoDataBusSetHeatpumpTimeProgramV1}; report the written program
+     * here afterwards.
      */
     timeProgram?: EnyoHeatpumpTimeProgram;
     /**
@@ -1008,7 +1091,11 @@ export interface EnyoHeatpumpApplianceHeatingCircuit {
     /**
      * The weekly time program of this circuit (comfort / reduced periods), if
      * the heatpump reports it. See
-     * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgram}.
+     * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgram}. With
+     * {@link EnyoHeatpumpApplianceAvailableFeaturesEnum.TimeProgramSchedule}
+     * the energy manager can write it via
+     * {@link EnyoDataBusSetHeatpumpTimeProgramV1}; report the written program
+     * here afterwards.
      */
     timeProgram?: EnyoHeatpumpTimeProgram;
     /**

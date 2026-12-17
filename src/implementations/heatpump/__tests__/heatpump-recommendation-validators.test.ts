@@ -15,6 +15,7 @@ import {
     EnyoHeatpumpRecommendationTypeEnum as Type,
     EnyoHeatpumpSolarHotWaterBoostRecommendation,
     EnyoHeatpumpNightSetbackRemovalRecommendation,
+    EnyoHeatpumpNightSetbackHoldEnum as Hold,
     EnyoLegionellaProgramShiftRecommendation,
 } from '../../../types/enyo-heatpump-recommendation.js';
 import {EnyoSourceEnum} from '../../../types/enyo-source.enum.js';
@@ -406,6 +407,7 @@ describe('validateHeatpumpRecommendation — night setback removal', () => {
         benefit: {kind: Benefit.LessElectricityPercent, value: 7},
         params: {
             heatingCircuitIndex: 0,
+            holdBy: Hold.TimeProgram,
             setbackPeriods: [{daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startTimeOfDay: '22:00', endTimeOfDay: '06:00', level: Level.Reduced}],
             comfortTemperatureC: 20,
             setbackTemperatureC: 16,
@@ -415,6 +417,17 @@ describe('validateHeatpumpRecommendation — night setback removal', () => {
 
     it('accepts a permanent removal in the heating curve area', () => {
         expect(errorsOf(NIGHT_SETBACK)).toEqual([]);
+    });
+
+    it('accepts both ways of holding comfort', () => {
+        expect(errorsOf(invalid(NIGHT_SETBACK, {params: {...NIGHT_SETBACK.params, holdBy: Hold.ProgramSwitch}}))).toEqual([]);
+    });
+
+    it('requires a known holdBy', () => {
+        expect(errorsOf(invalid(NIGHT_SETBACK, {params: {...NIGHT_SETBACK.params, holdBy: undefined}})))
+            .toEqual(['params.holdBy must be an EnyoHeatpumpNightSetbackHoldEnum value, got undefined']);
+        expect(errorsOf(invalid(NIGHT_SETBACK, {params: {...NIGHT_SETBACK.params, holdBy: 'comfort-switch'}})))
+            .toEqual(['params.holdBy must be an EnyoHeatpumpNightSetbackHoldEnum value, got comfort-switch']);
     });
 
     it('requires the heating curve area and permanent execution', () => {
