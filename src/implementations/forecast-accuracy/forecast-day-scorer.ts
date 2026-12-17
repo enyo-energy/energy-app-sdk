@@ -4,6 +4,8 @@ import type {
     EnyoForecastDayScore,
     EnyoForecastPowerExtreme,
     EnyoForecastSocExtreme,
+    EnyoForecastTemperatureExtreme,
+    EnyoRoomTemperatureForecastScore,
 } from '../../types/enyo-forecast-accuracy.js';
 import {getZonedDateParts} from '../pricing/price-schedule-resolver.js';
 
@@ -30,6 +32,8 @@ export interface ForecastDayScorerOptions {
      *   reports energy in kWh (W × slot hours) and the largest deviations in kW.
      * - Battery SoC: slot values are percent; the block reports means over the scored slots in
      *   percent and deviations in percentage points.
+     * - Room temperature: slot values are °C; the block reports means over the scored slots in °C
+     *   and deviations in kelvin.
      */
     forecastType: EnyoForecastAccuracyTypeEnum;
     /** IANA time zone of the site, e.g. `'Europe/Berlin'`. Defines the scores' `day` and the 24 hour buckets. */
@@ -46,7 +50,7 @@ export interface ForecastDayScorerOptions {
 export interface ForecastDayScorerSlot {
     /** Start of the slot, ms since epoch. */
     startMs: number;
-    /** Forecast value of the slot: mean power in W for energy forecasts, percent for the battery SoC. */
+    /** Forecast value of the slot: mean power in W for energy forecasts, percent for the battery SoC, °C for the room temperature. */
     value: number;
 }
 
@@ -198,7 +202,7 @@ const ascending = (a: number, b: number): number => a - b;
  */
 export class ForecastDayScorer {
     private readonly forecastType: EnyoForecastAccuracyTypeEnum;
-    /** Energy forecasts get W→Wh sums; the battery SoC sums percent per slot. */
+    /** Energy forecasts get W→Wh sums; the battery SoC and the room temperature sum their values per slot. */
     private readonly isEnergy: boolean;
     private readonly timeZone: string;
     private readonly scorerVersion: string;
@@ -235,7 +239,9 @@ export class ForecastDayScorer {
         getZonedDateParts(new Date(0), options.timeZone);
 
         this.forecastType = options.forecastType;
-        this.isEnergy = options.forecastType !== EnyoForecastAccuracyTypeEnum.BatterySoc;
+        this.isEnergy =
+            options.forecastType !== EnyoForecastAccuracyTypeEnum.BatterySoc &&
+            options.forecastType !== EnyoForecastAccuracyTypeEnum.RoomTemperature;
         this.timeZone = options.timeZone;
         this.scorerVersion = options.scorerVersion;
         this.slotMinutes = slotMinutes;
@@ -250,7 +256,7 @@ export class ForecastDayScorer {
      * values that are not finite numbers, are ignored. Slot starts are aligned down to the slot grid.
      *
      * @param seriesKey - The appliance the forecast belongs to, or `undefined` for a house-wide forecast.
-     * @param slots - The forecast slots; values in W (energy forecasts) or percent (battery SoC).
+     * @param slots - The forecast slots; values in W (energy forecasts), percent (battery SoC) or °C (room temperature).
      * @param issuedAtMs - When the forecast was computed, ms since epoch.
      */
     noteForecast(seriesKey: string | undefined, slots: ReadonlyArray<ForecastDayScorerSlot>, issuedAtMs: number): void {
@@ -278,7 +284,7 @@ export class ForecastDayScorer {
      *
      * @param seriesKey - The series the measurement belongs to, as passed to {@link noteForecast}.
      * @param slotStartMs - Start of the measured slot, ms since epoch (aligned down to the slot grid).
-     * @param actual - The measured value: mean power in W over the slot (energy forecasts) or percent (battery SoC).
+     * @param actual - The measured value: mean power in W over the slot (energy forecasts), percent (battery SoC) or °C (room temperature).
      * @param informative - `false` when the slot cannot judge the forecast (e.g. curtailed or clipped
      *   PV, a sensor outage); the slot is then dropped from every lane. Defaults to `true`.
      */
@@ -614,6 +620,9 @@ export class ForecastDayScorer {
             case EnyoForecastAccuracyTypeEnum.BatterySoc:
                 score.batterySocForecast = ForecastDayScorer.toSoc(lane);
                 break;
+            case EnyoForecastAccuracyTypeEnum.RoomTemperature:
+                score.roomTemperatureForecast = ForecastDayScorer.toRoomTemperature(lane);
+                break;
         }
         return score;
     }
@@ -646,6 +655,20 @@ export class ForecastDayScorer {
             ...(lane.maxOver !== undefined ? {largestOverForecast: extreme(lane.maxOver)} : {}),
             ...(lane.maxUnder !== undefined ? {largestUnderForecast: extreme(lane.maxUnder)} : {}),
             hourlyErrorPercentPoints: lane.hourlyErrorSum.map(round6),
+        };
+    }
+
+    /** A room temperature lane (°C summed per slot) as means over the scored slots, deviations in kelvin. */
+    private static toRoomTemperature(lane: LaneAccumulator): EnyoRoomTemperatureForecastScore {
+        const extreme = (held: RunningExtreme): EnyoForecastTemperatureExtreme =>
+            ({deviationKelvin: round6(held.value), atIso: new Date(held.atMs).toISOString()});
+        return {
+            forecastedRoomTemperatureC: round6(lane.forecastSum / lane.slots),
+            actualRoomTemperatureC: round6(lane.actualSum / lane.slots),
+            meanAbsoluteErrorKelvin: round6(lane.absErrorSum / lane.slots),
+            ...(lane.maxOver !== undefined ? {largestOverForecast: extreme(lane.maxOver)} : {}),
+            ...(lane.maxUnder !== undefined ? {largestUnderForecast: extreme(lane.maxUnder)} : {}),
+            hourlyErrorKelvin: lane.hourlyErrorSum.map(round6),
         };
     }
 

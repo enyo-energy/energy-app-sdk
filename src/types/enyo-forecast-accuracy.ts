@@ -17,6 +17,8 @@ export enum EnyoForecastAccuracyTypeEnum {
     HeatpumpConsumption = 'heatpump-consumption',
     /** Planned against measured state of charge per battery, scored in {@link EnyoForecastDayScore.batterySocForecast}. */
     BatterySoc = 'battery-soc',
+    /** Forecast against measured room temperature per heat pump, scored in {@link EnyoForecastDayScore.roomTemperatureForecast}. */
+    RoomTemperature = 'room-temperature',
 }
 
 /** How far ahead of a slot the scored forecast was made. */
@@ -50,6 +52,14 @@ export interface EnyoForecastPowerExtreme {
 export interface EnyoForecastSocExtreme {
     /** Actual minus planned state of charge in percentage points, signed. */
     deviationPercentPoints: number;
+    /** Start of the slot the deviation happened in, ISO 8601. */
+    atIso: string;
+}
+
+/** The largest deviation of one day in one direction for a room temperature forecast. */
+export interface EnyoForecastTemperatureExtreme {
+    /** Measured minus forecast room temperature in kelvin, signed. */
+    deviationKelvin: number;
     /** Start of the slot the deviation happened in, ISO 8601. */
     atIso: string;
 }
@@ -118,6 +128,22 @@ export interface EnyoBatterySocForecastScore {
     hourlyErrorPercentPoints: number[];
 }
 
+/** One day of the room temperature forecast of one heat pump (its heating circuits' rooms) against the measured one. */
+export interface EnyoRoomTemperatureForecastScore {
+    /** Mean forecast room temperature over the scored slots, °C. */
+    forecastedRoomTemperatureC: number;
+    /** Mean measured room temperature over the scored slots, °C. */
+    actualRoomTemperatureC: number;
+    /** Mean absolute deviation per scored slot, kelvin. */
+    meanAbsoluteErrorKelvin: number;
+    /** The slot where the room was warmer than forecast the most; omitted when none was. */
+    largestOverForecast?: EnyoForecastTemperatureExtreme;
+    /** The slot where the room was colder than forecast the most; omitted when none was. */
+    largestUnderForecast?: EnyoForecastTemperatureExtreme;
+    /** 24 values, one per local hour: summed signed deviation (measured − forecast) of the scored slots starting in that hour, kelvin. */
+    hourlyErrorKelvin: number[];
+}
+
 /**
  * One day of one forecast series at one lead time, scored against what was measured.
  *
@@ -145,6 +171,8 @@ export interface EnyoForecastDayScore {
     heatpumpConsumptionForecast?: EnyoHeatpumpConsumptionForecastScore;
     /** Set for {@link EnyoForecastAccuracyTypeEnum.BatterySoc}. */
     batterySocForecast?: EnyoBatterySocForecastScore;
+    /** Set for {@link EnyoForecastAccuracyTypeEnum.RoomTemperature}. */
+    roomTemperatureForecast?: EnyoRoomTemperatureForecastScore;
     /** Version of the scoring logic, so a change in how scores are made can be told apart from a change in forecast quality. */
     scorerVersion: string;
 }
