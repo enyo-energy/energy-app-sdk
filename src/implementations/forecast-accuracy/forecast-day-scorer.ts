@@ -71,7 +71,8 @@ interface RunningExtreme {
 
 /**
  * One lane's running score for one series and local day, in base units: energy forecasts in Wh
- * (extremes in W), the battery SoC as percent summed per slot (extremes in percentage points).
+ * (extremes in W), the battery SoC as percent summed per slot (extremes in percentage points), the
+ * room temperature as °C summed per slot (extremes in kelvin).
  */
 interface LaneAccumulator {
     slots: number;

@@ -17,7 +17,12 @@ export enum EnyoForecastAccuracyTypeEnum {
     HeatpumpConsumption = 'heatpump-consumption',
     /** Planned against measured state of charge per battery, scored in {@link EnyoForecastDayScore.batterySocForecast}. */
     BatterySoc = 'battery-soc',
-    /** Forecast against measured room temperature per heat pump, scored in {@link EnyoForecastDayScore.roomTemperatureForecast}. */
+    /**
+     * Forecast against measured room temperature per heat pump, scored in {@link EnyoForecastDayScore.roomTemperatureForecast}.
+     * One series per heat pump (`applianceId`): settle each slot with the room temperature of the heating circuit the
+     * forecast models (enyo-control: the pump's first circuit), not a mix of several circuits. An app that forecasts
+     * every circuit on its own keys one series per circuit, e.g. `${applianceId}:${circuitIndex}`.
+     */
     RoomTemperature = 'room-temperature',
 }
 
@@ -128,7 +133,10 @@ export interface EnyoBatterySocForecastScore {
     hourlyErrorPercentPoints: number[];
 }
 
-/** One day of the room temperature forecast of one heat pump (its heating circuits' rooms) against the measured one. */
+/**
+ * One day of the room temperature forecast of one heat pump against the room temperature measured in the heating circuit
+ * the forecast models (see {@link EnyoForecastAccuracyTypeEnum.RoomTemperature} for several circuits).
+ */
 export interface EnyoRoomTemperatureForecastScore {
     /** Mean forecast room temperature over the scored slots, °C. */
     forecastedRoomTemperatureC: number;
