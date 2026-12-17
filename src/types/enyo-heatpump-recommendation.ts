@@ -170,8 +170,8 @@ export enum EnyoHeatpumpRecommendationStopReasonEnum {
     /**
      * @deprecated Since 1.97.0 no recommendation is rolled back for saving
      * nothing any more — a {@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval}
-     * stays until the customer resets it. Never reported; kept so code built
-     * against 1.96.0 still compiles.
+     * stays until the customer resets it. Never reported any more; the member
+     * stays so code that still compares against it keeps compiling.
      */
     NoSavings = 'no-savings',
 }
@@ -410,8 +410,9 @@ export interface EnyoHeatpumpNightSetbackRemovalParams {
     setbackTemperatureC?: number;
     /**
      * @deprecated Since 1.97.0 there is no trial any more: the removal stays
-     * until the customer resets it. Ignored when set; kept optional so code
-     * built against 1.96.0 still compiles.
+     * until the customer resets it. Ignored when set. It was required in
+     * 1.96.0, so code that reads it as a number has to handle `undefined` now
+     * (a type change for strict readers, see the README on night setback).
      */
     trialDays?: number;
 }

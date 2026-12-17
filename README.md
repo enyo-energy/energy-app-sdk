@@ -6237,6 +6237,8 @@ A recommendation (`EnyoHeatpumpRecommendation`) is a union over `type`: `SolarHo
 - No trial, no automatic rollback: once accepted it stays `active` until the customer resets it. It ends only by a reset, by the area switched to `Off` (owner's program written back / hold dropped, stop reason `ModeOff`), or by `ChangedOnDevice` (nothing written back).
 - Hand-over to `Auto`: with `TimeProgram` the written program stays on the device (nothing is undone, like any hand-over to `Auto`); with `ProgramSwitch` the hold is dropped and the curve optimisation holds the circuit on comfort itself.
 - Adjusting the setback (e.g. 16 °C → 18 °C instead of removing it) is not part of this type. `SetHeatpumpTimeProgramV1` can write `levelTemperaturesC`, which makes it possible later.
+- **Change from 1.96.0.** In 1.96.0 `trialDays` and `benefit` were required and a removal that saved nothing was rolled back (`NoSavings`). Since 1.97.0 both are optional for this type and `NoSavings` is never reported. Code that reads `benefit` on the `EnyoHeatpumpRecommendation` union, or `params.trialDays` as a number, no longer compiles under `strict` and has to handle `undefined`.
+- **Rollout order.** The 1.96.0 `validateHeatpumpRecommendationsMessage()` rejects a night setback recommendation without `trialDays` or `benefit`, and with it the whole list. Update the host to 1.97.0 first, and only then the energy manager that stops sending them. In the other direction there is no problem: 1.97.0 accepts `trialDays` and ignores it.
 
 ## Batteries That Only Grid-Charge at Full Power
 
