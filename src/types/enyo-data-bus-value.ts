@@ -4931,7 +4931,10 @@ export interface EnyoDataBusHeatpumpRecommendationAnswerV1 extends EnyoDataBusMe
  *   {@link EnyoHeatpumpNightSetbackHoldEnum.ProgramSwitch} drops the comfort
  *   hold, so the circuit follows its time program again
  *   ({@link EnyoDataBusHeatpumpProgramSwitchV3} `Program`, unless another
- *   switch of the energy manager is running).
+ *   switch of the energy manager is running). A night setback removal has no
+ *   trial and the energy manager never undoes it on its own: this reset, the
+ *   area switched to `Off` (undone the same way) or an owner change on the
+ *   device (nothing undone) are the only ways it ends.
  * - {@link EnyoHeatpumpRecommendationExecutionEnum.Manual}: compute with the
  *   previous state again.
  *
