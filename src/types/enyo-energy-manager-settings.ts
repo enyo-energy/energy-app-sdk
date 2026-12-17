@@ -577,7 +577,10 @@ export interface EnergyManagerSettingValues {
      * {@link EnyoHeatpumpProgramModeEnum.Eco} to every zone (heating circuit or
      * DHW zone) that lists `eco` in its `supportedProgramModes`, for the hours
      * the active consumption tariff makes expensive, and
-     * {@link EnyoHeatpumpProgramModeEnum.Program} once they are over. The
+     * {@link EnyoHeatpumpProgramModeEnum.Program} once they are over — or
+     * {@link EnyoHeatpumpProgramModeEnum.Comfort} for a circuit whose night
+     * setback the customer had removed
+     * ({@link EnyoHeatpumpRecommendationTypeEnum.NightSetbackRemoval}). The
      * temperatures are the user's own
      * ({@link EnyoHeatpumpApplianceHeatingCircuit.programModeTemperaturesC}) —
      * the energy manager chooses only *when* eco applies, never how low it is.

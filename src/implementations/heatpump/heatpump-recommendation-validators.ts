@@ -188,6 +188,27 @@ function checkParams(type: EnyoHeatpumpRecommendationTypeEnum, params: unknown, 
 const SETBACK_LEVELS = new Set<string>([EnyoHeatpumpTimeProgramLevelEnum.Reduced, EnyoHeatpumpTimeProgramLevelEnum.Off]);
 
 /**
+ * Checks one entry of `setbackPeriods`: an object, a well-formed time-program
+ * period, at `Reduced` or `Off`. Errors name the entry by its own index.
+ *
+ * @param entry - The entry as received.
+ * @param field - The entry's path, e.g. `params.setbackPeriods[2]`.
+ * @param errors - Collects the error messages.
+ */
+function checkSetbackPeriod(entry: unknown, field: string, errors: string[]): void {
+    if (typeof entry !== 'object' || entry === null) {
+        errors.push(`${field} must be an object`);
+        return;
+    }
+    const period = entry as EnyoHeatpumpTimeProgramPeriod;
+    const result = validateHeatpumpTimeProgram({defaultLevel: EnyoHeatpumpTimeProgramLevelEnum.Comfort, periods: [period]});
+    errors.push(...result.errors.map((error) => error.replace('periods[0]', field)));
+    if (!SETBACK_LEVELS.has(period.level)) {
+        errors.push(`${field}.level must be Reduced or Off, got ${String(period.level)}`);
+    }
+}
+
+/**
  * Checks the params of a `NightSetbackRemoval`: a circuit index, at least one
  * well-formed setback period at `Reduced` or `Off`, a positive whole number of
  * trial days, and — when both are set — a setback setpoint below the comfort
@@ -203,18 +224,7 @@ function checkNightSetbackRemovalParams(p: Record<string, unknown>, errors: stri
     if (!Array.isArray(p.setbackPeriods) || p.setbackPeriods.length === 0) {
         errors.push('params.setbackPeriods must contain at least one period');
     } else {
-        const entries = p.setbackPeriods as unknown[];
-        entries.forEach((entry, i) => {
-            if (typeof entry !== 'object' || entry === null) errors.push(`params.setbackPeriods[${i}] must be an object`);
-        });
-        const periods = entries.filter((entry): entry is EnyoHeatpumpTimeProgramPeriod => typeof entry === 'object' && entry !== null);
-        const result = validateHeatpumpTimeProgram({defaultLevel: EnyoHeatpumpTimeProgramLevelEnum.Comfort, periods});
-        errors.push(...result.errors.map((error) => `params.setbackPeriods: ${error}`));
-        periods.forEach((period, i) => {
-            if (!SETBACK_LEVELS.has(period.level)) {
-                errors.push(`params.setbackPeriods[${i}].level must be Reduced or Off, got ${String(period.level)}`);
-            }
-        });
+        (p.setbackPeriods as unknown[]).forEach((entry, i) => checkSetbackPeriod(entry, `params.setbackPeriods[${i}]`, errors));
     }
     if (!Number.isInteger(p.trialDays) || (p.trialDays as number) <= 0) {
         errors.push('params.trialDays must be a positive integer');

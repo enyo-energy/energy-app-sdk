@@ -331,8 +331,9 @@ export interface EnyoHeatpumpNightSetbackRemovalParams {
      */
     setbackTemperatureC?: number;
     /**
-     * Days the energy manager tries it before it judges the saving. A positive
-     * whole number. When it saved nothing, the energy manager puts the setback
+     * Heating days the energy manager tries it before it judges the saving —
+     * days that needed heating; mild days do not count, so the trial lasts
+     * until that many have passed. A positive whole number. When it saved nothing, the energy manager puts the setback
      * back and reports `Aborted` with
      * {@link EnyoHeatpumpRecommendationStopReasonEnum.NoSavings}; otherwise it
      * stays `Active`.
