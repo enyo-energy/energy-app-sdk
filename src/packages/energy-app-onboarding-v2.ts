@@ -536,17 +536,21 @@ export interface EnergyAppOnboardingV2 {
      * replaces the previous handler.
      *
      * Since SDK 1.96. On an older host this method does not exist, so an app
-     * that still has to run there checks for it before calling.
+     * that still has to run there checks for it before calling, as in the
+     * example.
      *
      * @param handler - Called with the field being shown; answers with its options, or `null`
      * @returns Promise that resolves once the handler is registered
      *
      * @example
      * ```typescript
-     * await energyApp.useOnboardingV2().registerSetupOptionsHandler(async (request) => {
-     *     if (request.fieldName !== 'wallboxes') return null;
-     *     return {requestId: request.requestId, options: await readWallboxOptions()};
-     * });
+     * const onboarding = energyApp.useOnboardingV2();
+     * if (typeof onboarding.registerSetupOptionsHandler === 'function') {
+     *     await onboarding.registerSetupOptionsHandler(async (request) => {
+     *         if (request.fieldName !== 'wallboxes') return null;
+     *         return {requestId: request.requestId, options: await readWallboxOptions()};
+     *     });
+     * }
      * ```
      */
     registerSetupOptionsHandler(handler: EnyoOnboardingV2SetupOptionsHandler): Promise<void>;

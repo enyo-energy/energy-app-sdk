@@ -1428,19 +1428,22 @@ onboardingV2Block.additionalSetup('connect', 'connect-wallboxes', {
   ],
 })
 
-await onboarding.registerSetupOptionsHandler(async (request) => {
-  if (request.setupKey !== 'connect-wallboxes') return null;
-  const wallboxes = await vendorCloud.listWallboxes();
-  return {
-    requestId: request.requestId,
-    options: wallboxes.map((box) => ({
-      value: box.serialNumber,
-      label: t(box.name, box.name),
-      description: t(box.serialNumber, box.serialNumber),
-      selected: wallboxes.length < 3,
-    })),
-  };
-});
+// Hosts older than SDK 1.96 do not have this method.
+if (typeof onboarding.registerSetupOptionsHandler === 'function') {
+  await onboarding.registerSetupOptionsHandler(async (request) => {
+    if (request.setupKey !== 'connect-wallboxes') return null;
+    const wallboxes = await vendorCloud.listWallboxes();
+    return {
+      requestId: request.requestId,
+      options: wallboxes.map((box) => ({
+        value: box.serialNumber,
+        label: t(box.name, box.name),
+        description: t(box.serialNumber, box.serialNumber),
+        selected: wallboxes.length < 3,
+      })),
+    };
+  });
+}
 ```
 
 In the setup handler, read the picks from `values`, not `value`:
@@ -1462,8 +1465,17 @@ state. `loadingText` is optional — without it the host shows a general text.
 Check an answer with `validateOnboardingV2SetupOptionsResult()`. Check the picks again in the
 setup handler, because the account may have changed since the list was shown.
 
-**Hosts older than SDK 1.96** have no `registerSetupOptionsHandler` and show a text field
-instead of the list; what is typed there arrives in `value`, and `values` is absent.
+**Hosts older than SDK 1.96** have no `registerSetupOptionsHandler`, so check for it before
+calling it, as above. They still accept the guide, but show the field differently:
+
+| Field | On a host older than SDK 1.96 |
+| --- | --- |
+| `MultiSelect` | a text field; what is typed there arrives in `value`, and `values` is absent |
+| `Select` with `optionsFromApp` | an empty dropdown; a required field then blocks the button |
+
+If your app still has to run there, serve a guide without a `Select` that uses
+`optionsFromApp` when the method is missing. `validateOnboardingGuideV2()` from an SDK older
+than 1.96 reports both fields as errors, so validate with the SDK the guide is built with.
 
 #### Optional features and `skip`
 

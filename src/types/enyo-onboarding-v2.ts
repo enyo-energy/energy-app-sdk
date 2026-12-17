@@ -1404,6 +1404,10 @@ export interface EnyoOnboardingV2SetupField {
      * handler registered with
      * {@link EnergyAppOnboardingV2.registerSetupOptionsHandler}. Only on a
      * `Select` or `MultiSelect` field, and never together with {@link options}.
+     *
+     * Since SDK 1.96. An older host shows a `Select` with this flag as an empty
+     * dropdown, so a required one blocks the CTA there; a `MultiSelect` becomes
+     * a text field.
      */
     optionsFromApp?: boolean;
     /**

@@ -118,25 +118,29 @@ export interface EnyoOnboardingV2SetupOptionsResult {
  *
  * @example
  * ```typescript
- * await energyApp.useOnboardingV2().registerSetupOptionsHandler(async (request) => {
- *     if (request.setupKey !== 'connect-wallboxes') return null;
- *     const wallboxes = await vendorCloud.listWallboxes();
- *     return {
- *         requestId: request.requestId,
- *         options: wallboxes.map((wallbox) => ({
- *             value: wallbox.serialNumber,
- *             label: [
- *                 {language: 'de', value: wallbox.name},
- *                 {language: 'en', value: wallbox.name},
- *             ],
- *             description: [
- *                 {language: 'de', value: wallbox.serialNumber},
- *                 {language: 'en', value: wallbox.serialNumber},
- *             ],
- *             selected: wallboxes.length < 3,
- *         })),
- *     };
- * });
+ * const onboarding = energyApp.useOnboardingV2();
+ * // Hosts older than SDK 1.96 do not have this method.
+ * if (typeof onboarding.registerSetupOptionsHandler === 'function') {
+ *     await onboarding.registerSetupOptionsHandler(async (request) => {
+ *         if (request.setupKey !== 'connect-wallboxes') return null;
+ *         const wallboxes = await vendorCloud.listWallboxes();
+ *         return {
+ *             requestId: request.requestId,
+ *             options: wallboxes.map((wallbox) => ({
+ *                 value: wallbox.serialNumber,
+ *                 label: [
+ *                     {language: 'de', value: wallbox.name},
+ *                     {language: 'en', value: wallbox.name},
+ *                 ],
+ *                 description: [
+ *                     {language: 'de', value: wallbox.serialNumber},
+ *                     {language: 'en', value: wallbox.serialNumber},
+ *                 ],
+ *                 selected: wallboxes.length < 3,
+ *             })),
+ *         };
+ *     });
+ * }
  * ```
  */
 export type EnyoOnboardingV2SetupOptionsHandler = (

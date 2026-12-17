@@ -1415,7 +1415,7 @@ function validateAdditionalSetupBlocks(
                 }
                 const problems = findSetupFieldOptionProblems(options, field.type);
                 // Select options were never checked before this rule existed;
-                // an error would make hosts drop guides that work today.
+                // an error would fail guides that work today.
                 (isMultiSelect ? errors : warnings).push(...problems.map((problem) => `${fieldAt}: ${problem}`));
             }
 
