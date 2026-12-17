@@ -14,6 +14,7 @@
  * legitimately ends in a hand-off is not nagged about a missing success path.
  */
 
+import {findSetupFieldOptionProblems} from './onboarding-v2-setup-options-validators.js';
 import {
     EnyoOnboardingV2ActionKind,
     EnyoOnboardingV2DeviceSelectOutcome,
@@ -1394,12 +1395,32 @@ function validateAdditionalSetupBlocks(
             }
             if (!field.label?.length) errors.push(`${fieldAt}: has no label.`);
 
-            if (field.type === EnyoOnboardingV2SetupFieldType.Select) {
-                if ((field.options?.length ?? 0) < 2) {
+            const isSelect = field.type === EnyoOnboardingV2SetupFieldType.Select;
+            const isMultiSelect = field.type === EnyoOnboardingV2SetupFieldType.MultiSelect;
+            if (!isSelect && !isMultiSelect) {
+                if (field.options?.length || field.optionsFromApp) {
+                    errors.push(`${fieldAt}: options are only meaningful on a select field or a multi-select field.`);
+                }
+            } else if (field.optionsFromApp) {
+                if (field.options !== undefined) {
+                    errors.push(`${fieldAt}: declares options and optionsFromApp; use one of them.`);
+                }
+            } else {
+                const options = field.options ?? [];
+                if (isSelect && options.length < 2) {
                     errors.push(`${fieldAt}: a select field needs at least 2 options.`);
                 }
-            } else if (field.options?.length) {
-                errors.push(`${fieldAt}: options are only meaningful on a select field.`);
+                if (isMultiSelect && options.length < 1) {
+                    errors.push(`${fieldAt}: a multi-select field needs options, or optionsFromApp.`);
+                }
+                const problems = findSetupFieldOptionProblems(options, field.type);
+                // Select options were never checked before this rule existed;
+                // an error would fail guides that work today.
+                (isMultiSelect ? errors : warnings).push(...problems.map((problem) => `${fieldAt}: ${problem}`));
+            }
+
+            if (field.loadingText !== undefined && !field.optionsFromApp) {
+                warnings.push(`${fieldAt}: loadingText is never shown without optionsFromApp.`);
             }
 
             if (SECRET_FIELD_TYPES.has(field.type) && field.required === false) {

@@ -678,6 +678,10 @@ export const onboardingV2Block = {
      * `Password` and `Token` fields are treated as secrets: masked, never logged,
      * never prefilled, and not persisted in run state.
      *
+     * A `MultiSelect` field shows a list to tick. Set `optionsFromApp` on it (or
+     * on a `Select`) when the choices exist only at runtime, and supply them with
+     * `EnergyAppOnboardingV2.registerSetupOptionsHandler()`.
+     *
      * For a setup that takes minutes, declare its `progressPhases` and a
      * `maxDurationMs`, and report from the handler with
      * `EnergyAppOnboardingV2.reportSetupProgress()`. For a setup the customer

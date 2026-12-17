@@ -293,13 +293,37 @@ describe('ForecastDayScorer', () => {
         expect(score?.hourlyScoredSlots[18]).toBe(2);
     });
 
+    it('reports the room temperature as means over the scored slots in °C, deviations in kelvin', () => {
+        const scorer = new ForecastDayScorer({
+            forecastType: EnyoForecastAccuracyTypeEnum.RoomTemperature,
+            timeZone: 'Europe/Berlin',
+            scorerVersion: 'room-1',
+            leads: [OneHour],
+        });
+        const base = at('2026-12-01T18:00:00+01:00');
+        scorer.noteForecast('hp-1', slots(base, base + 2 * SLOT_MS, 21), at('2026-12-01T16:00:00+01:00'));
+        scorer.settle('hp-1', base, 20.5);
+        scorer.settle('hp-1', base + SLOT_MS, 21.25);
+        const [score] = scorer.takeCompletedDays(at('2026-12-02T01:00:00+01:00'));
+        expect(score).toMatchObject({
+            forecastType: EnyoForecastAccuracyTypeEnum.RoomTemperature, applianceId: 'hp-1', scoredSlots: 2, scorerVersion: 'room-1',
+            roomTemperatureForecast: {
+                forecastedRoomTemperatureC: 21, actualRoomTemperatureC: 20.875, meanAbsoluteErrorKelvin: 0.375,
+                largestOverForecast: {deviationKelvin: 0.25}, largestUnderForecast: {deviationKelvin: -0.5},
+            },
+        });
+        expect(score?.roomTemperatureForecast?.hourlyErrorKelvin[18]).toBe(-0.25);
+        expect(score?.hourlyScoredSlots[18]).toBe(2);
+    });
+
     it('fills exactly the block of the forecast type', () => {
-        const blocks = ['pvForecast', 'homeConsumptionForecast', 'heatpumpConsumptionForecast', 'batterySocForecast'] as const;
+        const blocks = ['pvForecast', 'homeConsumptionForecast', 'heatpumpConsumptionForecast', 'batterySocForecast', 'roomTemperatureForecast'] as const;
         const cases = [
             [EnyoForecastAccuracyTypeEnum.PvProduction, 'pvForecast', {forecastedPvProductionKwh: 0.25, actualPvProductionKwh: 0.2}],
             [EnyoForecastAccuracyTypeEnum.HomeConsumption, 'homeConsumptionForecast', {forecastedHomeConsumptionKwh: 0.25, actualHomeConsumptionKwh: 0.2}],
             [EnyoForecastAccuracyTypeEnum.HeatpumpConsumption, 'heatpumpConsumptionForecast', {forecastedHeatpumpConsumptionKwh: 0.25, actualHeatpumpConsumptionKwh: 0.2}],
             [EnyoForecastAccuracyTypeEnum.BatterySoc, 'batterySocForecast', {plannedSocPercent: 1000, actualSocPercent: 800}],
+            [EnyoForecastAccuracyTypeEnum.RoomTemperature, 'roomTemperatureForecast', {forecastedRoomTemperatureC: 1000, actualRoomTemperatureC: 800}],
         ] as const;
         for (const [forecastType, block, values] of cases) {
             const scorer = new ForecastDayScorer({...pvOptions, forecastType, leads: [DayAhead]});
