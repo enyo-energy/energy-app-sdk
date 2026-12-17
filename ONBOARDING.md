@@ -1403,6 +1403,68 @@ separate flag to forget.
 - **Never prefilled.** Guides are pulled and cached, so a default has nowhere safe to live.
 - **Persist via `EnergyAppSecretManager`**, not the app's own storage.
 
+#### Picking from a list: multi-select and options from the app
+
+A `MultiSelect` field shows a list to tick. Its options can be declared on the field, or —
+with `optionsFromApp` — loaded from your app when the step opens. Use the second for
+choices that exist only at runtime: a guide is built before the sign-in and frozen for the
+run, so it cannot know the wallboxes on the account.
+
+```typescript
+onboardingV2Block.additionalSetup('connect', 'connect-wallboxes', {
+  cta: t('Verbinden', 'Connect'),
+  description: t('Wähle die Wallboxen in diesem Zuhause.', 'Choose the wallboxes in this home.'),
+  fields: [{
+    name: 'wallboxes',
+    type: EnyoOnboardingV2SetupFieldType.MultiSelect,
+    label: t('Wallboxen', 'Wallboxes'),
+    optionsFromApp: true,
+    loadingText: t('Wallboxen werden geladen…', 'Loading wallboxes…'),
+  }],
+  outcomes: [
+    {id: 'ok',     value: 'connected', label: t('Verbunden', 'Connected')},
+    {id: 'none',   value: 'none',      label: t('Keine Wallbox im Konto', 'No wallbox on the account')},
+    {id: 'failed', value: 'failed',    label: t('Fehlgeschlagen', 'Failed')},
+  ],
+})
+
+await onboarding.registerSetupOptionsHandler(async (request) => {
+  if (request.setupKey !== 'connect-wallboxes') return null;
+  const wallboxes = await vendorCloud.listWallboxes();
+  return {
+    requestId: request.requestId,
+    options: wallboxes.map((box) => ({
+      value: box.serialNumber,
+      label: t(box.name, box.name),
+      description: t(box.serialNumber, box.serialNumber),
+      selected: wallboxes.length < 3,
+    })),
+  };
+});
+```
+
+In the setup handler, read the picks from `values`, not `value`:
+
+```typescript
+const picked = request.values.find((v) => v.name === 'wallboxes')?.values ?? [];
+```
+
+The step opens at once and loads the list by itself; your app does nothing for the loading
+state. `loadingText` is optional — without it the host shows a general text.
+
+| Your answer | What the installer sees |
+| --- | --- |
+| none yet, or the app is still starting | the loading state with your `loadingText`; the button is disabled |
+| options | the list, with the `selected` ones ticked |
+| an empty list | your `message`; the button stays enabled, so your setup handler can answer `none` |
+| `null`, a rejection, a timeout, no handler | "could not be loaded" and a way to load it again; the button stays disabled |
+
+Check an answer with `validateOnboardingV2SetupOptionsResult()`. Check the picks again in the
+setup handler, because the account may have changed since the list was shown.
+
+**Hosts older than SDK 1.96** have no `registerSetupOptionsHandler` and show a text field
+instead of the list; what is typed there arrives in `value`, and `values` is absent.
+
 #### Optional features and `skip`
 
 A `skip` handle lets the installer leave without a verdict — nothing is collected and the
@@ -1412,8 +1474,9 @@ automatic: a mandatory setup should look mandatory in the source. Route it with
 `onSkipV2()`.
 
 The validator additionally errors on: a non-slug `setupKey`, an empty `cta` or
-`description`, duplicate field names, a `select` with fewer than two options, options on a
-non-select field, a skip id colliding with an outcome id, and more than one setup block per
+`description`, duplicate field names, a `select` with fewer than two options, a
+`multi-select` without options, options on any other field, `options` together with
+`optionsFromApp`, a skip id colliding with an outcome id, and more than one setup block per
 step. It warns on an optional secret field (that usually wants a block-level `skip`), more
 than six fields, and a setup block sharing a step with another decision block.
 

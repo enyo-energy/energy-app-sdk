@@ -15,6 +15,7 @@ import type {EnyoOnboardingV2DeviceSelectHandler} from '../types/enyo-onboarding
 import type {EnyoOnboardingV2EebusDeviceSelectHandler} from '../types/enyo-onboarding-v2-eebus-device-select.js';
 import type {EnyoOnboardingV2ZigbeePairingHandler} from '../types/enyo-onboarding-v2-zigbee-pairing.js';
 import type {EnyoOnboardingV2ApplianceSelectHandler} from '../types/enyo-onboarding-v2-appliance-select.js';
+import type {EnyoOnboardingV2SetupOptionsHandler} from '../types/enyo-onboarding-v2-setup-options.js';
 import type {EnyoOnboardingV2SetupProgress} from '../types/enyo-onboarding-v2-progress.js';
 
 /**
@@ -523,6 +524,41 @@ export interface EnergyAppOnboardingV2 {
      * @returns Promise that resolves once the handler has been removed.
      */
     deregisterAdditionalSetupHandler(): Promise<void>;
+
+    /**
+     * Registers the handler the host calls for the options of every setup field
+     * that sets {@link EnyoOnboardingV2SetupField.optionsFromApp} — e.g. the
+     * wallboxes on the vendor account the installer has just signed in to.
+     *
+     * The host asks when the step opens and shows a loading state until the
+     * answer is there. See {@link EnyoOnboardingV2SetupOptionsHandler} for what
+     * it does with each answer. Register during startup; registering again
+     * replaces the previous handler.
+     *
+     * Since SDK 1.96. On an older host this method does not exist, so an app
+     * that still has to run there checks for it before calling.
+     *
+     * @param handler - Called with the field being shown; answers with its options, or `null`
+     * @returns Promise that resolves once the handler is registered
+     *
+     * @example
+     * ```typescript
+     * await energyApp.useOnboardingV2().registerSetupOptionsHandler(async (request) => {
+     *     if (request.fieldName !== 'wallboxes') return null;
+     *     return {requestId: request.requestId, options: await readWallboxOptions()};
+     * });
+     * ```
+     */
+    registerSetupOptionsHandler(handler: EnyoOnboardingV2SetupOptionsHandler): Promise<void>;
+
+    /**
+     * Removes the registered setup-options handler. Fields that load their
+     * options from the app then cannot be filled. If no handler is registered
+     * this operation is a no-op.
+     *
+     * @returns Promise that resolves once the handler is removed
+     */
+    deregisterSetupOptionsHandler(): Promise<void>;
 
     /**
      * Registers the handler the host calls to check a value typed into an

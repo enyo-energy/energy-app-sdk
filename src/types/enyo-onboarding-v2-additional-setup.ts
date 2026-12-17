@@ -50,8 +50,18 @@ export interface EnyoOnboardingV2SetupFieldValue {
      * {@link EnyoOnboardingV2AdditionalSetupResult.detail} or `message`, and
      * prefer {@link EnergyAppSecretManager} over an app's own storage when
      * persisting it.
+     *
+     * Empty for a {@link EnyoOnboardingV2SetupFieldType.MultiSelect} field —
+     * read {@link values} there.
      */
     value: string;
+    /**
+     * The picked option values of a
+     * {@link EnyoOnboardingV2SetupFieldType.MultiSelect} field, in display
+     * order. Absent for every other type, and on a host that does not know
+     * multi-select: that one shows a text field and fills {@link value}.
+     */
+    values?: string[];
 }
 
 /**
@@ -79,7 +89,8 @@ export interface EnyoOnboardingV2AdditionalSetupRequest {
      * Empty when the block declares no fields — a pure "do it now" action.
      *
      * A field marked `required: false` and left blank is absent rather than
-     * present-and-empty.
+     * present-and-empty. The same goes for an optional multi-select with nothing
+     * ticked.
      */
     values: EnyoOnboardingV2SetupFieldValue[];
     /** The network device the run is bound to, when there is one. */

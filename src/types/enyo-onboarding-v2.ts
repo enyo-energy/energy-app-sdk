@@ -1327,18 +1327,38 @@ export enum EnyoOnboardingV2SetupFieldType {
     Number = 'number',
     /** One of {@link EnyoOnboardingV2SetupField.options}. */
     Select = 'select',
+    /**
+     * Any number of {@link EnyoOnboardingV2SetupField.options}, shown as a list
+     * to tick. The picks arrive in {@link EnyoOnboardingV2SetupFieldValue.values}.
+     *
+     * A host older than SDK 1.96 does not know this type and shows a text field.
+     */
+    MultiSelect = 'multi-select',
     /** A password. Masked, and handled as a secret — see {@link EnyoOnboardingV2AdditionalSetupBlock}. */
     Password = 'password',
     /** An API token or key. Masked, paste-friendly, and handled as a secret. */
     Token = 'token',
 }
 
-/** One choice of a {@link EnyoOnboardingV2SetupFieldType.Select} field. */
+/**
+ * One choice of a {@link EnyoOnboardingV2SetupFieldType.Select} or
+ * {@link EnyoOnboardingV2SetupFieldType.MultiSelect} field.
+ */
 export interface EnyoOnboardingV2SetupFieldOption {
     /** The value handed to the handler when this option is picked; not translated. */
     value: string;
     /** The translated label shown to the installer (de/en). */
     label: EnyoOnboardingTranslatedContent[];
+    /**
+     * Optional translated second line (de/en) that tells similar options apart,
+     * e.g. a serial number. Shown in a multi-select list.
+     */
+    description?: EnyoOnboardingTranslatedContent[];
+    /**
+     * Whether the option is picked when the list appears. Defaults to `false`.
+     * At most one on a `Select` field.
+     */
+    selected?: boolean;
 }
 
 /**
@@ -1361,7 +1381,7 @@ export interface EnyoOnboardingV2SetupField {
     help?: EnyoOnboardingTranslatedContent[];
     /**
      * Whether the installer must fill this in before the CTA is enabled.
-     * Defaults to `true`.
+     * Defaults to `true`. On a multi-select: tick at least one.
      *
      * An optional secret is usually a sign the *block* wants a
      * {@link EnyoOnboardingV2AdditionalSetupBlock.skip} instead: half-submitted
@@ -1369,8 +1389,29 @@ export interface EnyoOnboardingV2SetupField {
      * worse place to explain the problem.
      */
     required?: boolean;
-    /** The options; {@link EnyoOnboardingV2SetupFieldType.Select} only, at least 2. */
+    /**
+     * The options, when they are known while the guide is built. Only on a
+     * {@link EnyoOnboardingV2SetupFieldType.Select} (at least 2) or
+     * {@link EnyoOnboardingV2SetupFieldType.MultiSelect} (at least 1) field.
+     */
     options?: EnyoOnboardingV2SetupFieldOption[];
+    /**
+     * Load the options from the app when the step opens, instead of declaring
+     * {@link options} — for choices that exist only at runtime, such as the
+     * devices on the vendor account the installer has just signed in to.
+     *
+     * The host shows the step at once, with a loading state, and asks the
+     * handler registered with
+     * {@link EnergyAppOnboardingV2.registerSetupOptionsHandler}. Only on a
+     * `Select` or `MultiSelect` field, and never together with {@link options}.
+     */
+    optionsFromApp?: boolean;
+    /**
+     * Optional translated line shown while the options load (de/en), e.g.
+     * "Wallboxen werden geladen…". Only together with {@link optionsFromApp};
+     * the host shows a general text when it is omitted.
+     */
+    loadingText?: EnyoOnboardingTranslatedContent[];
 }
 
 /**
