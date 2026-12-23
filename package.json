@@ -1,6 +1,6 @@
 {
   "name": "@enyo-energy/energy-app-sdk",
-  "version": "1.97.0",
+  "version": "1.98.0",
   "description": "enyo Energy App SDK",
   "type": "module",
   "main": "dist/index.js",
