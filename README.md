@@ -191,6 +191,7 @@ The SDK exposes several layered building blocks. Pick the one that matches the k
 | Read site location (country, zip or coordinates) | [`useLocation()`](#uselocation-energyapplocation) |
 | Read grid connection point (fuse, phases, max power, charger limit) | [`useGridConnectionPoint()`](#usegridconnectionpoint-energyappgridconnectionpoint) |
 | Receive webhooks from third-party services (one URL per app, parsed JSON body) | [`useWebhook()`](#usewebhook-energyappwebhook) |
+| Prove to a vendor's or enyo's REST API which enyo Box and which app a call comes from | [`useAppIdentity()`](#useappidentity-energyappidentity) |
 | Sell one-time, monthly or yearly plans and check which ones the device has | [`useSubscriptions()`](#usesubscriptions-energyappsubscriptions) / [Subscription Plans](#subscription-plans) |
 | Ask for consents (installer or customer) and read who agreed to which version | [`useConsent()`](#useconsent-energyappconsent) |
 | Retrieve secrets from the developer org secret store | [`useSecretManager()`](#usesecretmanager-energyappsecretmanager) |
@@ -423,6 +424,8 @@ Energy Apps use a granular permissions system to control access to system resour
 - **`LocationZipCode`**: Read the site's zip-code-level location
 - **`LocationCoordinates`**: Read the site's full coordinates
 - **`SecretManager`**: Read developer-org secrets
+
+The app's own signed identity ([`useAppIdentity()`](#useappidentity-energyappidentity)) needs no permission.
 
 #### Internet Access
 
@@ -2839,6 +2842,56 @@ const listenerId = webhook.listenForWebhook<VendorEvent>(async (event) => {
   secret manager, not in the source code.
 
 Requires the `Webhook` permission.
+
+#### `useAppIdentity(): EnergyAppIdentity`
+
+Prove to any REST API (a vendor's or enyo's) that a call comes from **enyo Box `<deviceId>`**, **app `<packageName>`
+version n**. The app gets one token (a JWT, ES256, signed by enyo, valid 14 days) and sends it as a bearer token.
+
+```typescript
+const { token } = await energyApp.useAppIdentity().getToken({ customClaims: { customer_id: 'C-17' } });
+
+await fetch('https://api.vendor.example/v1/readings', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ readings }),
+});
+```
+
+- **Call `getToken()` per request, don't cache it.** The Box replaces the token when enyo rotates its key or revokes
+  tokens. It is answered on the Box, without a cloud round trip.
+- **Own fields (optional).** `customClaims` are signed into the token as `app_claims`. Keys: letters, digits and `_`
+  (at most 64 characters); values: string, finite number or boolean; at most 20 fields and 2 KB. enyo signs them as
+  "this app on this Box asserted them"; it does not check their content. The same fields again return the cached
+  token; other fields make the Box fetch a new one.
+- **Errors.** `getToken()` rejects when the Box has no valid token (never enrolled, offline longer than the token
+  lives, revoked) or the custom fields are invalid; the message says why. On an enyo Box older than this feature it
+  rejects as well.
+- **It is a bearer token.** Send it over TLS only and don't log it.
+- **No permission, no manifest entry.** The Box key never reaches the app.
+
+##### Verifying the token (for the receiving API)
+
+**Online check (simplest).** `POST https://<api>/api/energy-app-token/verify` with `{ token }` answers
+`{ valid, reason?, claims }`. It also sees revocations immediately.
+
+**Offline / own check.** Get the keys from the JWKS at `GET /api/energy-app-token/jwks` (also listed in
+`/.well-known/openid-configuration`), or pin the enyo Box Root CA (`GET /api/box-pki/root.pem`) and follow `x5c` in
+the token header. Check `typ: enyo-app+jwt`, ES256, `iss`, `aud: enyo-energy-app`, `exp`, and that `package_name` /
+`cloud_package_id` is **your own app**. Offline verifiers learn about revocations only through the 14-day lifetime,
+or by polling `GET /api/energy-app-token/revocations`.
+
+Token claims:
+
+| Claim | Meaning |
+|---|---|
+| `device_id` | The enyo Box the app runs on |
+| `package_name`, `package_version` | The app and its version |
+| `channel` | The release channel the app was installed from |
+| `sdk_version` | The SDK version the app was built with |
+| `installed_package_id`, `cloud_package_id` | The installation on the Box and the package in the enyo cloud |
+| `key_protection` | How the Box key is held: `software`, `hardware` or `hardware-attested` (a vendor can require hardware) |
+| `app_claims` | Optional: the app's own fields from `customClaims` |
 
 #### `useSubscriptions(): EnergyAppSubscriptions`
 

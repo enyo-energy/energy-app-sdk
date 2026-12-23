@@ -61,6 +61,7 @@ import {EnergyAppRoomTemperatures} from "./packages/energy-app-room-temperatures
 import {EnergyAppVacations} from "./packages/energy-app-vacations.js";
 import {EnergyAppTimeseriesStore} from "./packages/energy-app-timeseries-store.js";
 import {EnergyAppForecastAccuracy} from "./packages/energy-app-forecast-accuracy.js";
+import {EnergyAppIdentity} from "./packages/energy-app-identity.js";
 import {UseFetchOptions} from "./types/enyo-fetch.js";
 
 export enum EnergyAppStateEnum {
@@ -234,4 +235,6 @@ export interface EnyoEnergyAppSdk {
     useTimeseriesStore: () => EnergyAppTimeseriesStore;
     /** Get the Forecast Accuracy API for publishing how well the app's forecasts matched what was measured, and the daily heating-curve report */
     useForecastAccuracy: () => EnergyAppForecastAccuracy;
+    /** Get the app's signed identity: an enyo-signed bearer token that proves to any REST API which Box and which app a call comes from. Needs no permission */
+    useAppIdentity: () => EnergyAppIdentity;
 }

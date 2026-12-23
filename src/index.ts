@@ -257,3 +257,5 @@ export * from './implementations/pricing/price-component-validators.js';
 export * from './implementations/pricing/compose-electricity-prices.js';
 export * from './implementations/scene-visuals/scene-visual-validators.js'
 export * from './implementations/model-images/model-image-validators.js'
+export * from './packages/energy-app-identity.js';
+export * from './implementations/app-identity/unsupported-app-identity.js';

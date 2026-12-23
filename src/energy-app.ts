@@ -64,6 +64,8 @@ import {EnergyAppVacations} from "./packages/energy-app-vacations.js";
 import {EnergyAppTimeseriesStore} from "./packages/energy-app-timeseries-store.js";
 import {EnergyAppForecastAccuracy} from "./packages/energy-app-forecast-accuracy.js";
 import {NoOpForecastAccuracy} from "./implementations/forecast-accuracy/no-op-forecast-accuracy.js";
+import {EnergyAppIdentity} from "./packages/energy-app-identity.js";
+import {UnsupportedAppIdentity} from "./implementations/app-identity/unsupported-app-identity.js";
 import {EnyoAccuracyReportModeEnum} from "./types/enyo-forecast-accuracy.js";
 import {UseFetchOptions} from "./types/enyo-fetch.js";
 
@@ -889,6 +891,29 @@ export class EnergyApp implements EnyoEnergyAppSdk {
             this.forecastAccuracyFallback = new NoOpForecastAccuracy();
         }
         return this.forecastAccuracyFallback;
+    }
+
+    /**
+     * Gets the app's signed identity, to prove to any REST API — a vendor's or
+     * enyo's — that a call comes from this enyo Box and this app (package name
+     * and version).
+     *
+     * Call `getToken()` per request and send the token as
+     * `Authorization: Bearer <token>`. Needs no permission.
+     *
+     * Safe on every enyo Box: on a Box older than this feature an
+     * {@link UnsupportedAppIdentity} is returned whose `getToken()` rejects,
+     * just like on a Box without a valid token.
+     * @returns The App Identity API instance
+     */
+    public useAppIdentity(): EnergyAppIdentity {
+        // Older Boxes do not provide this hook at all: the runtime object
+        // lacks the method even though the type says otherwise.
+        const runtime = this.energyAppSdk as Partial<EnyoEnergyAppSdk>;
+        if (typeof runtime.useAppIdentity === 'function') {
+            return runtime.useAppIdentity();
+        }
+        return new UnsupportedAppIdentity();
     }
 
     /**
