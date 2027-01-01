@@ -5104,6 +5104,7 @@ Drives a battery / storage system. Controls grid-charging windows and discharge 
 - **Publish helpers:**
   - `publishBatteryValuesUpdate(applianceId, data)` — state, power, SoC.
   - `publishMaxDischargePowerChanged(applianceId, maxDischargePowerKw)` — discharge-limit changes.
+- **Battery care:** when the battery runs a maintenance cycle it controls itself (e.g. sonnen "battery care", a full charge for cell balancing), set the appliance's `battery.storageMode` to `EnyoBatteryStorageMode.BATTERY_CARE` and describe the cycle in `battery.maintenance` (`kind`, optional `sinceIso`, `expectedEndIso`, `acceptsCharge`, `acceptsDischarge`, `vendorReason`). When the cycle ends, report the normal mode again and pass `maintenance: undefined` explicitly: `ApplianceManager` merges `battery` shallowly, so omitting the key keeps the old value. Do not report it as `HOLDING`: that means the energy manager asked for the hold. An energy manager plans no discharge of the battery, sends no discharge or hold commands (a charge only with `acceptsCharge: true`), and raises no incident during battery care.
 
 ### InverterIntegrationEnergyApp
 

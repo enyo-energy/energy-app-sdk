@@ -87,8 +87,9 @@ const DRY_CONTACT_STEERING: readonly F[] = [
  * an entry is not steered and yields
  * {@link EnergyAppModelOptimizationLevelEnum.NotApplicable}.
  *
- * An inverter that declares battery features additionally needs the battery's
- * `full` groups (see {@link getModelOptimizationLevel}).
+ * An inverter that declares battery steering (a hybrid inverter) is graded
+ * fully by its battery: it needs the battery's `full` groups instead of the
+ * inverter's (see {@link getModelOptimizationLevel}).
  */
 export const ENERGY_APP_MODEL_OPTIMIZATION_RULES: Readonly<Partial<Record<EnergyAppPackageCategory, EnergyAppModelOptimizationRule>>> = {
     [EnergyAppPackageCategory.Wallbox]: {
@@ -180,6 +181,14 @@ export interface EnergyAppModelOptimizationContext {
  *   `MonitoringOnly`;
  *   `NotApplicable` for a category that is not steered.
  *
+ * A hybrid inverter — an `Inverter` model that declares any battery steering
+ * feature — reaches `Full` by the `BatteryStorage` groups (charging from the
+ * grid, plus holding or a discharge limit) alone: shifting it by price is done
+ * with its battery, so a missing or accessory-bound PV limit does not cost it
+ * the full level. Its PV and battery features still count towards `Partial`.
+ * This makes the level the same whether the model declares `category:
+ * Inverter` or inherits `Inverter` and `BatteryStorage` from the package.
+ *
  * With several package categories and no model category, the best level over
  * those categories is returned.
  *
@@ -231,9 +240,8 @@ function levelForCategory(
     const features = Array.isArray(model.features) ? model.features : [];
     const has = (feature: F) => features.includes(feature);
 
-    const fullGroups = category === EnergyAppPackageCategory.Inverter && BATTERY_STEERING.some(has)
-        ? [...rule.full, ...BATTERY_FULL]
-        : rule.full;
+    const hybrid = category === EnergyAppPackageCategory.Inverter && BATTERY_STEERING.some(has);
+    const fullGroups = hybrid ? BATTERY_FULL : rule.full;
     const fullMet = fullGroups.every((group) => group.some(has));
     if (fullMet) {
         const used = fullGroups.flat().filter(has);

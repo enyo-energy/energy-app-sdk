@@ -712,6 +712,12 @@ export interface EnergyAppPackageCompatibilityModel {
      * as a whole. Declaring the category per model lets the enyo Store and
      * onboarding flows group and filter individual models correctly. Omit when
      * the package-level categories are precise enough.
+     *
+     * The category also picks the rule `getModelOptimizationLevel()` grades the
+     * model by; without it, the best level over the package categories counts.
+     * A hybrid inverter can declare `Inverter` without losing its battery's
+     * grade: an `Inverter` model with battery steering features is graded
+     * fully by the battery rule, as it would be without a category.
      */
     category?: EnergyAppPackageCategory;
     /** Optional internal note explaining model-specific caveats or limitations */
