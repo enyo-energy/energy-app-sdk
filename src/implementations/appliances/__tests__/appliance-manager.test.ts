@@ -30,6 +30,7 @@ import {
     ApplianceManagerDisposedError,
     MissingIdentifierError,
 } from '../appliance-manager.js';
+import {EnyoBatteryMaintenanceKindEnum, EnyoBatteryStorageMode} from '../../../types/enyo-battery-appliance.js';
 import {InMemoryApplianceManager} from '../in-memory-appliance-manager.js';
 import {
     HostnameStrategy,
@@ -419,6 +420,36 @@ describe('ApplianceManager', () => {
                 state: EnyoApplianceStateEnum.Offline,
                 connectionType: EnyoApplianceConnectionType.Connector,
             });
+
+            manager.dispose();
+        });
+
+        it('sets and clears battery maintenance while keeping the other battery fields', async () => {
+            const a = makeAppliance('appl-1', {
+                battery: {maxCapacityWh: 10000, storageMode: EnyoBatteryStorageMode.AUTO},
+            }, 'SN-1');
+            const sdk = createAppliancesFake([a]);
+            const manager = await ApplianceManager.initialize(createEnergyAppFake(sdk), silent);
+
+            await manager.updateAppliance('appl-1', {
+                battery: {
+                    storageMode: EnyoBatteryStorageMode.BATTERY_CARE,
+                    maintenance: {kind: EnyoBatteryMaintenanceKindEnum.FullCharge, acceptsDischarge: false},
+                },
+            });
+            let saved = sdk.save.mock.calls.at(-1)![0] as Omit<EnyoAppliance, 'id'>;
+            expect(saved.battery).toEqual({
+                maxCapacityWh: 10000,
+                storageMode: 'battery-care',
+                maintenance: {kind: 'full-charge', acceptsDischarge: false},
+            });
+
+            await manager.updateAppliance('appl-1', {
+                battery: {storageMode: EnyoBatteryStorageMode.AUTO, maintenance: undefined},
+            });
+            saved = sdk.save.mock.calls.at(-1)![0] as Omit<EnyoAppliance, 'id'>;
+            expect(saved.battery?.maintenance).toBeUndefined();
+            expect(saved.battery).toMatchObject({maxCapacityWh: 10000, storageMode: EnyoBatteryStorageMode.AUTO});
 
             manager.dispose();
         });

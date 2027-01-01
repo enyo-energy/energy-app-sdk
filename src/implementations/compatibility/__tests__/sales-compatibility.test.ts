@@ -68,10 +68,49 @@ describe('getModelOptimizationLevel', () => {
         expect(getModelOptimizationLevel(general)).toBe(O.Full);
     });
 
-    it('requires the battery groups as well for a hybrid inverter with battery features', () => {
+    it('grades a PV-only inverter by its PV limit', () => {
         expect(getModelOptimizationLevel(m(Cat.Inverter, [F.PvFeedInLimitation]))).toBe(O.Full);
+        expect(getModelOptimizationLevel(m(Cat.Inverter, [F.PvProductionReadout]))).toBe(O.MonitoringOnly);
+        const accessory = m(Cat.Inverter, [F.PvFeedInLimitation], {featuresRequiringAccessory: [F.PvFeedInLimitation]});
+        expect(getModelOptimizationLevel(accessory)).toBe(O.Partial);
+    });
+
+    it('grades an inverter with battery readout only, no steering, by its PV limit', () => {
+        expect(getModelOptimizationLevel(m(Cat.Inverter, [F.PvFeedInLimitation, F.BatteryStateReadout]))).toBe(O.Full);
+        expect(getModelOptimizationLevel(m(Cat.Inverter, [F.BatteryStateReadout]))).toBe(O.MonitoringOnly);
+    });
+
+    it('grades a hybrid inverter fully by its battery', () => {
+        // a PV limit alone does not make a hybrid with weak battery control full
         expect(getModelOptimizationLevel(m(Cat.Inverter, [F.PvFeedInLimitation, F.BatteryManualCharge]))).toBe(O.Partial);
         expect(getModelOptimizationLevel(m(Cat.Inverter, [F.PvFeedInLimitation, F.BatteryChargingFromGrid, F.BatteryHold]))).toBe(O.Full);
+        // full battery set without any PV limit (SMA Sunny Tripower Hybrid X)
+        const noPvLimit = [F.BatteryChargingFromGrid, F.BatteryHold, F.BatteryChargeLimitation, F.BatteryDischargeLimitation];
+        expect(getModelOptimizationLevel(m(Cat.Inverter, noPvLimit))).toBe(O.Full);
+        // full battery set, PV limit only with an accessory (Sungrow SH*RT)
+        const shrt = m(Cat.Inverter,
+            [F.PvFeedInLimitation, F.BatteryChargingFromGrid, F.BatteryHold, F.BatteryGridDischarging, F.BatteryManualCharge],
+            {featuresRequiringAccessory: [F.PvFeedInLimitation]});
+        expect(getModelOptimizationLevel(shrt)).toBe(O.Full);
+        // a restricted battery feature still lowers the level
+        const restricted = m(Cat.Inverter, [F.BatteryChargingFromGrid, F.BatteryHold], {featuresRequiringAccessory: [F.BatteryHold]});
+        expect(getModelOptimizationLevel(restricted)).toBe(O.Partial);
+    });
+
+    it('grades the same features the same with and without category Inverter', () => {
+        const packageCategories = [Cat.Inverter, Cat.BatteryStorage];
+        const cases: Partial<EnergyAppPackageCompatibilityModel>[] = [
+            {features: [F.PvFeedInLimitation]},
+            {features: [F.PvFeedInLimitation, F.BatteryManualCharge]},
+            {features: [F.BatteryChargingFromGrid, F.BatteryHold, F.BatteryDischargeLimitation]},
+            {features: [F.PvFeedInLimitation, F.BatteryChargingFromGrid, F.BatteryHold], featuresRequiringAccessory: [F.PvFeedInLimitation]},
+            {features: [F.BatteryChargingFromGrid, F.BatteryHold], featuresRequiringAccessory: [F.BatteryHold]},
+        ];
+        for (const over of cases) {
+            const model = {modelName: 'X', features: [], ...over};
+            expect(getModelOptimizationLevel({...model, category: Cat.Inverter}))
+                .toBe(getModelOptimizationLevel(model, {packageCategories}));
+        }
     });
 
     it('handles not compatible, unknown and non-steered categories', () => {

@@ -1,9 +1,94 @@
+/**
+ * What the battery is doing right now, as reported by the integration in
+ * {@link EnyoBatteryApplianceMetadata.storageMode}.
+ */
 export enum EnyoBatteryStorageMode {
     CHARGE = 'charge',
     DISCHARGE = 'discharge',
     HOLDING = 'holding',
     AUTO = 'auto',
+    /**
+     * The battery runs a maintenance cycle it controls itself, e.g. sonnen
+     * "battery care": a full charge and hold for cell balancing or SoC
+     * calibration. Until the cycle ends it does not follow charge or discharge
+     * commands. Not a fault, and never set by enyo.
+     *
+     * Details (kind, since when, whether it still takes a charge) go in
+     * {@link EnyoBatteryApplianceMetadata.maintenance}.
+     *
+     * An energy manager must not plan a discharge of this battery nor send it
+     * discharge or hold commands while this mode lasts, and must not treat it
+     * as "battery not following" or raise an incident for it. It may send a
+     * charge command only when {@link EnyoBatteryMaintenance.acceptsCharge} is
+     * `true`.
+     *
+     * Added in 1.99.0. A consumer built against an older SDK receives
+     * `'battery-care'` as an unknown string and should treat it like
+     * {@link HOLDING}, not like {@link AUTO}.
+     */
+    BATTERY_CARE = 'battery-care',
     Unknown = 'unknown'
+}
+
+/** What a device-controlled maintenance cycle of a battery does. */
+export enum EnyoBatteryMaintenanceKindEnum {
+    /** A full charge, typically held near 100 % for a while */
+    FullCharge = 'full-charge',
+    /** Cell balancing */
+    Balancing = 'balancing',
+    /** State-of-charge calibration */
+    Calibration = 'calibration',
+    /** Any other maintenance the vendor runs */
+    Other = 'other',
+}
+
+/**
+ * Details of a maintenance cycle the battery controls itself, published in
+ * {@link EnyoBatteryApplianceMetadata.maintenance} while
+ * {@link EnyoBatteryApplianceMetadata.storageMode} is
+ * {@link EnyoBatteryStorageMode.BATTERY_CARE}.
+ *
+ * @example
+ * ```typescript
+ * // sonnen reports "Full Charge Reason/Maintenance" in ic_status
+ * await applianceManager.updateAppliance(batteryId, {
+ *     battery: {
+ *         storageMode: EnyoBatteryStorageMode.BATTERY_CARE,
+ *         maintenance: {
+ *             kind: EnyoBatteryMaintenanceKindEnum.FullCharge,
+ *             sinceIso: '2027-01-01T12:00:00Z',
+ *             acceptsDischarge: false,
+ *             vendorReason: 'Full Charge Reason/Maintenance',
+ *         },
+ *     },
+ * });
+ *
+ * // the cycle ended: pass `maintenance: undefined` explicitly, omitting it keeps the old value
+ * await applianceManager.updateAppliance(batteryId, {
+ *     battery: {storageMode: EnyoBatteryStorageMode.AUTO, maintenance: undefined},
+ * });
+ * ```
+ */
+export interface EnyoBatteryMaintenance {
+    /** What the battery does. */
+    kind: EnyoBatteryMaintenanceKindEnum;
+    /** ISO 8601 time the cycle started, if the device reports it or the integration saw it start. */
+    sinceIso?: string;
+    /** ISO 8601 time the cycle is expected to end, only if the device reports one. */
+    expectedEndIso?: string;
+    /**
+     * Whether the battery still accepts charge commands. A full charge may
+     * welcome a grid charge, which finishes the cycle sooner. Omit when unknown;
+     * an energy manager then sends no charge command.
+     */
+    acceptsCharge?: boolean;
+    /** Whether the battery still discharges on request. Usually `false`; omit when unknown. */
+    acceptsDischarge?: boolean;
+    /**
+     * The vendor's own wording, e.g. `"Full Charge Reason/Maintenance"`. For
+     * logs and support only; never base logic or customer texts on it.
+     */
+    vendorReason?: string;
 }
 
 export enum EnyoBatteryFeature {
@@ -75,7 +160,16 @@ export interface EnyoBatteryApplianceMetadata {
     maxDischargePowerW?: number;
     maxChargingPowerW?: number;
     maxCapacityWh?: number;
+    /** What the battery is doing right now; see {@link EnyoBatteryStorageMode}. */
     storageMode?: EnyoBatteryStorageMode;
+    /**
+     * Present while the battery runs a maintenance cycle it controls itself,
+     * together with {@link storageMode} {@link EnyoBatteryStorageMode.BATTERY_CARE}.
+     * Remove it when the cycle ends by passing `maintenance: undefined`
+     * explicitly: `ApplianceManager` merges `battery` updates shallowly, so an
+     * update that omits the key keeps the old value.
+     */
+    maintenance?: EnyoBatteryMaintenance;
     /** Whether grid-to-storage charging is currently enabled */
     gridChargingEnabled?: boolean;
     /** Whether storage-to-grid discharging is currently enabled */
