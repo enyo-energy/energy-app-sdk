@@ -6,7 +6,7 @@
 /**
  * Current version of the enyo Energy App SDK.
  */
-export const SDK_VERSION = '1.98.1';
+export const SDK_VERSION = '1.99.0';
 
 /**
  * Gets the current SDK version.
